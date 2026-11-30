@@ -60,7 +60,8 @@ Every response uses the same shape.
 |---|---|---|---|---|
 | GET | `/health` | Public | Person 2 | Built |
 | POST | `/auth/register` | Public | Person 2 | Built |
-| POST | `/auth/login` | Public | Person 2 | Built |
+| POST | `/auth/login` | Public (citizens) | Person 2 | Built |
+| POST | `/auth/staff/login` | Public (officers, admins) | Person 5 | Draft |
 | GET | `/auth/me` | Logged in | Person 2 | Built |
 | GET | `/services` | Public | Person 3 | To do |
 | GET | `/services/:slug` | Public | Person 3 | To do |
@@ -189,6 +190,20 @@ The NRC is not collected at registration: a service that needs it asks for it on
 |---|---|---|
 | 400 | `Email and password are required` | Either is missing |
 | 401 | `Email or password is incorrect` | Wrong email **or** wrong password (same message on purpose, so nobody can find out which emails are registered) |
+| 403 | `Staff accounts sign in on the staff portal.` | The email and password are right, but it's an `OFFICER` or `ADMIN` account |
+
+---
+
+### POST /auth/staff/login
+
+The staff portal's door (frontend page `/staff/login`). Same request, response and errors as `/auth/login`,
+but for **officers and admins only**. Citizens and staff sign in at separate places, as on real government portals.
+
+| Status | Message | When |
+|---|---|---|
+| 403 | `This sign-in is for ministry staff only. Citizens log in on the main site.` | The email and password are right, but it's a `CITIZEN` account |
+
+Both doors check the portal **after** the password, so a wrong password always gets the same 401 and never reveals which emails exist.
 
 ---
 
