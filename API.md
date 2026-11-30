@@ -288,7 +288,7 @@ One service with its form and approval steps.
 
 
 ### Application endpoints
-### POST /applications
+#### POST /applications
 
 Submits a completed form for a service.
 
@@ -323,7 +323,7 @@ The backend checks `formData` against the service's form_schema v1: required fie
 
 ---
 
-### GET /applications/mine
+#### GET /applications/mine
 
 The logged-in citizen's applications, newest first.
 
@@ -344,7 +344,7 @@ The logged-in citizen's applications, newest first.
 
 ---
 
-### GET /applications/:referenceNo
+#### GET /applications/:referenceNo
 
 One application with its answers and history.
 
