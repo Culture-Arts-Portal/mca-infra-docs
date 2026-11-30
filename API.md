@@ -64,11 +64,17 @@ Every response uses the same shape.
 | GET | `/auth/me` | Logged in | Person 2 | Built |
 | GET | `/services` | Public | Person 3 | To do |
 | GET | `/services/:slug` | Public | Person 3 | To do |
-| POST | `/services` | Admin | Person 3 | To do |
-| PUT | `/services/:id` | Admin | Person 3 | To do |
+| POST | `/services` | Admin | Person 5 | Draft |
+| PUT | `/services/:id` | Admin | Person 5 | Draft |
 | POST | `/applications` | Citizen | Person 3 | To do |
 | GET | `/applications/mine` | Citizen | Person 3 | To do |
-| PATCH | `/applications/:id/status` | Officer | Person 3 | To do |
+| GET | `/applications/queue` | Officer, Admin | Person 5 | Draft |
+| GET | `/applications/:referenceNo` | Owner, Officer, Admin | Person 5 | Draft |
+| GET | `/applications/:id/history` | Owner, Officer, Admin | Person 5 | Draft |
+| PATCH | `/applications/:id/status` | Officer, Admin | Person 5 | Draft |
+| GET | `/admin/stats` | Admin | Person 5 | Draft |
+| GET | `/admin/services` | Admin | Person 5 | Draft |
+| GET | `/admin/services/:id` | Admin | Person 5 | Draft |
 
 Status: **To do** → **Draft** (written here) → **Agreed** (team approved) → **Built**
 
@@ -347,8 +353,138 @@ One application with its answers and history.
 
 ---
 
-### Coming in Week 6
-`GET /applications/queue` (officer/admin), `PATCH /applications/:id/status` with `{ "action": "APPROVE" | "REJECT" | "RETURN", "comment" }`, and `GET /applications/:id/history`.
+## Back office endpoints (officers and admins)
+
+Built on branch `feature/back-office-api` in mca-backend, on top of Person 3's `feature/applications-submit`.
+
+### How an application moves through its approval steps
+
+Each service has approval steps in `workflow_steps`, e.g. the event permit: 1 Officer Review (OFFICER), 2 Permit Approval (ADMIN).
+
+| Action | From | To |
+|---|---|---|
+| `APPROVE` on a step that isn't the last | `SUBMITTED` / `UNDER_REVIEW` | `UNDER_REVIEW`, `currentStep` + 1 |
+| `APPROVE` on the last step | `SUBMITTED` / `UNDER_REVIEW` | `APPROVED` |
+| `REJECT` (comment required) | `SUBMITTED` / `UNDER_REVIEW` | `REJECTED` |
+| `RETURN` (comment required) | `SUBMITTED` / `UNDER_REVIEW` | `RETURNED` |
+
+- An `OFFICER` may only act on steps whose `roleRequired` is `OFFICER`. An `ADMIN` may act on any step.
+- Every action writes one `application_history` row: `STEP_APPROVED`, `APPROVED`, `REJECTED` or `RETURNED`.
+- The rules are in `src/modules/applications/workflow.js` (tested in `tests/workflow.test.js`).
+
+---
+
+### GET /applications/queue
+
+- **Auth:** `OFFICER` or `ADMIN`
+- **Query (optional):** `status` (comma-separated, default `SUBMITTED,UNDER_REVIEW`), `service` (a slug)
+- Oldest first, at most 200.
+
+**Response 200**
+```json
+{
+  "success": true,
+  "data": [
+    { "id": 12, "referenceNo": "MCA-2026-00012", "status": "SUBMITTED", "currentStep": 1,
+      "createdAt": "2026-11-26T09:14:02.000Z", "updatedAt": "2026-11-26T09:14:02.000Z",
+      "applicant": { "name": "Test Citizen" },
+      "service": { "name": "Event / Performance Permit", "slug": "event-permit" },
+      "step": { "order": 1, "name": "Officer Review", "roleRequired": "OFFICER", "total": 2 },
+      "canAct": true }
+  ],
+  "message": "Queue retrieved"
+}
+```
+`canAct` is `true` when the caller's role may act on the current step.
+
+**Errors:** 400 `Unknown status "X"`, 401, 403 `Only ministry staff can do this`.
+
+---
+
+### GET /applications/:referenceNo
+
+One application with everything needed to review it.
+
+- **Auth:** the citizen who owns it, or `OFFICER` / `ADMIN`
+- `data` has: `id`, `referenceNo`, `status`, `currentStep`, `formData`, `createdAt`, `updatedAt`,
+  `service` (`id`, `name`, `slug`, `formSchema`), `workflowSteps`, `applicant` (`id`, `name`, `email`, `phone`; never the password hash or NRC),
+  `history` (`action`, `comment`, `createdAt`, `actor: { name, role }`), `documents`, `payments` (`amount` in kwacha as a string, `status`, `method`, `paidAt`), `step` and `canAct` (as in the queue).
+- **404** `Application not found` if it doesn't exist **or** belongs to someone else.
+
+### GET /applications/:id/history
+
+Just the `history` list from above. Same auth and 404 rule.
+
+---
+
+### PATCH /applications/:id/status
+
+- **Auth:** `OFFICER` or `ADMIN`
+- **Request body:**
+```json
+{ "action": "RETURN", "comment": "Please upload the venue owner's letter of consent." }
+```
+`comment` is optional for `APPROVE`, required for `REJECT` and `RETURN`, at most 1000 characters.
+
+**Response 200:** the updated application, in the same shape as `GET /applications/:referenceNo`. Message e.g. `Application under review`.
+
+**Errors**
+
+| Status | Message | When |
+|---|---|---|
+| 400 | `action must be APPROVE, REJECT or RETURN` | Unknown action |
+| 400 | `A comment is required when you reject or return an application` | |
+| 403 | `Only an admin can act on "Permit Approval"` | Wrong role for the current step |
+| 404 | `Application not found` | |
+| 409 | `This application is APPROVED and can no longer be changed` | Not `SUBMITTED` / `UNDER_REVIEW` |
+| 409 | `Someone else just updated this application. Reload the page and check it again.` | Two staff acted at the same moment |
+
+---
+
+### Admin: service builder
+
+#### POST /services and PUT /services/:id
+
+- **Auth:** `ADMIN`
+- **Request body** (PUT replaces the whole service):
+```json
+{
+  "name": "Film Screening Licence",
+  "slug": "film-screening-licence",
+  "description": "Licence to screen films in public.",
+  "fee": 250,
+  "isPublished": true,
+  "workflowSteps": [ { "name": "Officer Review", "roleRequired": "OFFICER" } ],
+  "formSchema": { "version": 1, "steps": [ { "id": "details", "title": "Details", "fields": [ { "name": "filmTitle", "type": "text", "label": "Film title", "required": true } ] } ] }
+}
+```
+- `formSchema` is checked against form_schema v1 (`form-schemas/README.md`): steps, unique camelCase field names, known types, options for `select`/`choice`, `showIf` pointing at a real field.
+- **Team rule:** a **published** service whose `feeRules.amounts` has an empty (`null`) amount is refused: 400 `The fee for "500 to 1,999 people" has no amount. Set it before publishing.` Drafts may have gaps.
+- Approval steps can't be changed while the service has applications in `SUBMITTED` / `UNDER_REVIEW` (409).
+
+**Responses:** 201 `Service created` / 200 `Service saved`, with the service and its `workflowSteps`. 400 for the first problem found, 403 for non-admins, 404 unknown id, 409 `A service with this slug already exists`.
+
+#### GET /admin/services
+
+Every service, **including unpublished ones**: `id`, `name`, `slug`, `fee`, `isPublished`, `updatedAt`, `_count: { applications, workflowSteps }`. Admin only.
+
+#### GET /admin/services/:id
+
+One service with its `workflowSteps`, to load into the builder. Admin only. 404 if unknown.
+
+#### GET /admin/stats
+
+Numbers for the dashboard. Admin only.
+```json
+{
+  "total": 12, "open": 5, "overdue": 1, "slaDays": 7,
+  "byStatus": { "DRAFT": 0, "SUBMITTED": 3, "UNDER_REVIEW": 2, "RETURNED": 1, "APPROVED": 5, "REJECTED": 1, "ISSUED": 0 },
+  "byService": [ { "id": 2, "name": "Event / Performance Permit", "slug": "event-permit", "isPublished": true, "total": 7, "open": 3, "counts": { "SUBMITTED": 2, "...": 0 } } ],
+  "fees": { "PENDING": "6500", "PAID": "0" },
+  "recentActivity": [ { "id": 40, "action": "APPROVED", "createdAt": "...", "actor": { "name": "Test Admin", "role": "ADMIN" }, "referenceNo": "MCA-2026-00001", "serviceName": "Event / Performance Permit" } ]
+}
+```
+`overdue` = open applications older than `slaDays`.
 
 ### Open questions (for the DB session)
 - **Decided 26 Nov: kwacha everywhere.** 
