@@ -76,6 +76,9 @@ Every response uses the same shape.
 | GET | `/admin/stats` | Admin | Person 5 | Draft |
 | GET | `/admin/services` | Admin | Person 5 | Draft |
 | GET | `/admin/services/:id` | Admin | Person 5 | Draft |
+| GET | `/admin/staff` | Admin | Person 5 | Draft |
+| POST | `/admin/staff` | Admin | Person 5 | Draft |
+| PATCH | `/admin/staff/:id` | Admin | Person 5 | Draft |
 
 Status: **To do** → **Draft** (written here) → **Agreed** (team approved) → **Built**
 
@@ -486,6 +489,39 @@ Every service, **including unpublished ones**: `id`, `name`, `slug`, `fee`, `isP
 #### GET /admin/services/:id
 
 One service with its `workflowSteps`, to load into the builder. Admin only. 404 if unknown.
+
+### Admin: staff accounts
+
+Case officers (`OFFICER`) and administrators (`ADMIN`) are created **only** here, by an administrator.
+`POST /auth/register` can only ever make `CITIZEN` accounts. All three endpoints need an `ADMIN` token (else 401/403).
+
+#### GET /admin/staff
+
+Every officer and administrator (never citizens): `id`, `name`, `email`, `phone`, `role`, `createdAt`. Administrators first, then by name.
+
+#### POST /admin/staff
+
+```json
+{ "name": "Mutale Phiri", "email": "mutale.phiri@mca.test", "phone": "0977123456", "role": "OFFICER", "password": "jrpa-pTtp-746" }
+```
+- `name`, `email`, `phone` and `password` follow the same rules as `POST /auth/register`.
+- `role` must be `OFFICER` or `ADMIN` (400 otherwise).
+- `password` is a temporary password the administrator gives the new staff member privately. The frontend generates one.
+- **201** `Staff account created` with the new user (no password hash). **409** `An account with this email already exists`.
+
+#### PATCH /admin/staff/:id
+
+```json
+{ "role": "ADMIN" }
+```
+| Status | Message | When |
+|---|---|---|
+| 200 | `Role updated` | |
+| 400 | `You can’t change your own role. Ask another administrator.` | `:id` is the caller |
+| 404 | `Staff member not found` | Unknown id, or the account is a citizen's |
+| 409 | `There must always be at least one administrator` | Demoting the last administrator |
+
+The new role is in the person's token from their **next sign-in** (tokens last 1 hour).
 
 #### GET /admin/stats
 
