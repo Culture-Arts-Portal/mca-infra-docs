@@ -63,12 +63,12 @@ Every response uses the same shape.
 | POST | `/auth/login` | Public (citizens) | Person 2 | Built |
 | POST | `/auth/staff/login` | Public (officers, admins) | Person 5 | Draft |
 | GET | `/auth/me` | Logged in | Person 2 | Built |
-| GET | `/services` | Public | Person 3 | To do |
-| GET | `/services/:slug` | Public | Person 3 | To do |
+| GET | `/services` | Public | Person 3 | Built|
+| GET | `/services/:slug` | Public | Person 3 | Built |
 | POST | `/services` | Admin | Person 5 | Draft |
 | PUT | `/services/:id` | Admin | Person 5 | Draft |
-| POST | `/applications` | Citizen | Person 3 | To do |
-| GET | `/applications/mine` | Citizen | Person 3 | To do |
+| POST | `/applications` | Citizen | Person 3 | Built |
+| GET | `/applications/mine` | Citizen | Person 3 | Draft (until PR #12 merges) |
 | GET | `/applications/queue` | Officer, Admin | Person 5 | Draft |
 | GET | `/applications/:referenceNo` | Owner, Officer, Admin | Person 5 | Draft |
 | GET | `/applications/:id/history` | Owner, Officer, Admin | Person 5 | Draft |
