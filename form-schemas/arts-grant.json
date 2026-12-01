@@ -456,11 +456,12 @@
           "accept": [
             "application/pdf",
             "image/jpeg",
-            "image/png"
+            "image/png",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           ],
           "maxSizeMB": 2,
           "maxFiles": 1,
-          "hint": "Save your spreadsheet as a PDF first. Up to 2 MB."
+          "hint": "A PDF, or an Excel workbook (.xlsx, without macros). Up to 2 MB."
         },
         {
           "name": "workPlan",

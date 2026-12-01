@@ -583,12 +583,13 @@ Uploads the file(s) for one file field of a service's form.
 |---|---|---|
 | `serviceSlug` | Yes | A published service, e.g. `event-permit` |
 | `fieldName` | Yes | A field of type `file` in that service's form, e.g. `venuePermission` |
-| `files` | Yes | One or more files: JPEG, PNG or PDF, at most 2 MB each (A4), checked against the field's `accept`, `maxSizeMB` and `maxFiles` |
+| `files` | Yes | One or more files: JPEG, PNG or PDF, at most 2 MB each (A4), checked against the field's `accept`, `maxSizeMB` and `maxFiles`. Excel `.xlsx` only for the grant budget (`detailedBudget`); `.xls` and `.xlsm` (macros) are refused |
 
 Send `serviceSlug` and `fieldName` **before** `files` in the form data, so the server knows the field's rules before the file arrives.
 
 The file type is worked out from the file's **content** (its first bytes), not from its name or
-extension. A `.pdf` that is really something else is refused.
+extension. A `.pdf` that is really something else is refused. An `.xlsx` must be a ZIP containing
+`xl/workbook.xml` and no `xl/vbaProject.bin` (no macros).
 
 **Response 201**
 ```json

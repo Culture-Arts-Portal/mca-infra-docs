@@ -113,3 +113,8 @@ Decided in the DB session (docs/decisions/2026-11-27-db-design.md, A4): every fi
 
 The server checks the type from the file's content, not its name, and allows up to the field's `maxFiles`.
 Audio and video can't be uploaded: forms ask for a link instead (e.g. `workLink` in artist registration).
+
+**One exception: the grant budget** (`detailedBudget` in arts-grant.json) also accepts an Excel workbook,
+`"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"` (.xlsx). The server checks it by content:
+a ZIP containing `xl/workbook.xml` and no `xl/vbaProject.bin` (macros). Old `.xls` and macro-enabled `.xlsm`
+files are refused. No other field may accept Excel: the server refuses it even if a schema lists it.
