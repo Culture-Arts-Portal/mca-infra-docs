@@ -44,6 +44,7 @@ Every response uses the same shape.
 | 403 | Forbidden | Logged in, but not allowed (wrong role) |
 | 404 | Not Found | Item or route doesn't exist |
 | 409 | Conflict | Already exists (e.g. email already registered) |
+| 429 | Too Many Requests | Rate limit reached (e.g. `GET /verify/:code`) |
 | 500 | Server Error | Bug on the backend |
 
 ## User roles
@@ -77,9 +78,10 @@ Every response uses the same shape.
 | GET | `/admin/services` | Admin | Person 5 | Draft |
 | GET | `/admin/services/:id` | Admin | Person 5 | Draft |
 | POST | `/documents` | Citizen | Person 6 | Draft |
-| GET | `/documents/:id` | Owner, Officer, Admin | Person 6 | Draft |
+| GET | `/documents/:id` | Owner, assigned officer, Admin | Person 6 | Draft |
+| DELETE | `/documents/:id` | Owner | Person 6 | Draft |
 | POST | `/payments/:id/mock-pay` | Owner (citizen) | Person 6 | Draft |
-| GET | `/certificates/:id/pdf` | Owner, Officer, Admin | Person 6 | Draft |
+| GET | `/certificates/:id/pdf` | Owner, assigned officer, Admin | Person 6 | Draft |
 | PATCH | `/certificates/:id/revoke` | Admin | Person 6 | Draft |
 | GET | `/verify/:code` | Public | Person 6 | Draft |
 
@@ -509,14 +511,24 @@ Numbers for the dashboard. Admin only.
 
 ## Documents, payments and certificates (Person 6)
 
-Draft: column names follow the proposals for the DB session and may change there.
+Follows the DB design decisions in `docs/decisions/2026-11-27-db-design.md` (D10, D12, D13, A1-A8).
+Statuses are the 10 of D8: `DRAFT`, `SUBMITTED`, `UNDER_REVIEW`, `APPROVED_FOR_PAYMENT`,
+`PENDING_PAYMENT`, `PAYMENT_PAID`, `APPROVED_FOR_ISSUANCE`, `PERMIT_ISSUED`, `REVERTED`, `REJECTED`.
 
 ### How a file gets onto an application
 
 1. The citizen uploads each file **before** submitting: `POST /documents` returns document ids.
+   A document belongs to the user; its `application_id` stays empty until submit (D10).
 2. In `POST /applications`, a file field's answer is the **list of those ids**, e.g. `"venuePermission": [41]`.
 3. On submit, the backend checks each id belongs to this user and this field, is not attached to
    another application, and respects the field's `maxFiles`. Then it links the documents to the application.
+   **Exception:** the Arts Grant may reuse documents already attached to the citizen's own artist
+   registration (D9, D10). Those keep their link to the registration.
+4. When an application is `REVERTED`, the citizen uploads new files the same way and resubmits
+   (back to `SUBMITTED`, Person 3's resubmit endpoint).
+
+Uploads never attached to an application are deleted after **7 days**, so a citizen can take their
+time over a long form.
 
 Files are stored on the server's disk, outside Git and outside any public folder. They are only
 ever served through `GET /documents/:id`, which checks who is asking. Each file is saved under a random name (e.g. `3f9c…e1.pdf`); `originalName` is kept only for the download, never used as a path.
@@ -533,7 +545,7 @@ Uploads the file(s) for one file field of a service's form.
 |---|---|---|
 | `serviceSlug` | Yes | A published service, e.g. `event-permit` |
 | `fieldName` | Yes | A field of type `file` in that service's form, e.g. `venuePermission` |
-| `files` | Yes | One or more files, checked against the field's `accept`, `maxSizeMB` and `maxFiles` |
+| `files` | Yes | One or more files: JPEG, PNG or PDF, at most 2 MB each (A4), checked against the field's `accept`, `maxSizeMB` and `maxFiles` |
 
 Send `serviceSlug` and `fieldName` **before** `files` in the form data, so the server knows the field's rules before the file arrives.
 
@@ -546,7 +558,7 @@ extension. A `.pdf` that is really something else is refused.
   "success": true,
   "data": {
     "documents": [
-      { "id": 41, "fieldName": "venuePermission", "originalName": "venue-letter.pdf", "mimeType": "application/pdf", "sizeBytes": 248331, "uploadedAt": "2026-12-01T09:30:00.000Z" }
+      { "id": 41, "kind": "UPLOAD", "fieldName": "venuePermission", "originalName": "venue-letter.pdf", "mimeType": "application/pdf", "sizeBytes": 248331, "uploadedAt": "2026-12-01T09:30:00.000Z" }
     ]
   },
   "message": "File uploaded"
@@ -561,8 +573,8 @@ extension. A `.pdf` that is really something else is refused.
 | 400 | `fieldName is required` | No field name sent |
 | 400 | `Choose a file to upload` | No file sent |
 | 400 | `venuePermission is not a file field of this service` | Unknown field, or not `type: "file"` |
-| 400 | `Venue permission must be a PDF, JPEG or PNG file` | Type not in `accept` |
-| 400 | `Venue permission must be 5 MB or smaller` | Bigger than `maxSizeMB` |
+| 400 | `Venue permission must be a JPEG, PNG or PDF file` | Type not in `accept` |
+| 400 | `Venue permission must be 2 MB or smaller` | Bigger than `maxSizeMB` |
 | 400 | `Venue permission takes at most 1 file` | More than `maxFiles` in this upload (checked again in total on submit) |
 | 401 | `Please log in` | No or bad token |
 | 403 | `Only citizens can upload application files` | Officer or admin token |
@@ -572,9 +584,9 @@ extension. A `.pdf` that is really something else is refused.
 
 #### GET /documents/:id
 
-Downloads one uploaded file.
+Downloads one file: an upload, or a generated document (GS1, GS2, GS3, letter).
 
-- **Auth:** Logged in. Allowed: the citizen who uploaded it, officers and admins (see open question on "assigned officer").
+- **Auth:** Logged in. Allowed (A5): the owner, the application's **assigned case officer** (`assigned_officer_id`, D6) and admins.
 - **Response 200:** the file itself (not JSON), with `Content-Type` from the stored `mimeType` and
   `Content-Disposition: attachment; filename="<originalName>"`.
 
@@ -583,36 +595,64 @@ Downloads one uploaded file.
 | Status | Message | When |
 |---|---|---|
 | 401 | `Please log in` | No or bad token |
+| 403 | `Only the assigned case officer can open this file` | An officer who isn't assigned to the application |
 | 404 | `Document not found` | Unknown id, **or** a citizen asking for someone else's file |
 
 A citizen gets 404 rather than 403 for another person's file, so ids can't be used to find out which documents exist.
 
 ---
 
+#### DELETE /documents/:id
+
+Removes a wrong upload before it is used.
+
+- **Auth:** Logged in, the owner only
+- **Rule:** only while the document is **not attached** to an application. Generated documents can't be deleted.
+
+**Response 200:** `{ "success": true, "data": null, "message": "File removed" }`. The file is deleted from disk too.
+
+**Errors:** 401, 404 `Document not found` (unknown id or someone else's), 409 `This file is part of an application and can't be removed`.
+
+---
+
 ### Payment endpoints
 
-`POST /applications` already creates one `PENDING` payment with the fee (kwacha). The payment's
-`id` comes back in `GET /applications/:referenceNo` under `payments`.
+Payment comes **after** approval for payment (A3), not at submit:
+
+`APPROVED_FOR_PAYMENT` → invoice → `PENDING_PAYMENT` → mock pay → `PAYMENT_PAID`
+
+- `POST /applications` saves the fee as `fee_amount` (D3). It does **not** create a payment.
+- When an admin moves the application to `APPROVED_FOR_PAYMENT`, the status hook (see Notifications)
+  creates the payment: invoice number `INV-YYYY-NNNNN` (A2), amount copied from `fee_amount`,
+  status `PENDING`, an `INVOICE` document, and moves the application to `PENDING_PAYMENT`.
+- The Arts Grant has no fee and skips payment (`UNDER_REVIEW` → `APPROVED_FOR_ISSUANCE`).
+
+The payment's `id` comes back in `GET /applications/:referenceNo` under `payments`.
 
 #### POST /payments/:id/mock-pay
 
-Pays a pending payment with the mock provider (no real money). For development and demos only:
+Pays an invoice with the mock provider (no real money). For development and demos only:
 switched off when `NODE_ENV=production` (it then answers 404).
 
 - **Auth:** Logged in, role `CITIZEN`, owner of the payment's application
+- **Rule:** the application must be `PENDING_PAYMENT` and the payment `PENDING`
 - **Request body:**
 
 | Field | Required | Rules |
 |---|---|---|
 | `method` | Yes | `MOCK` for now. Later: `MOBILE_MONEY`, `CARD`, `BANK` |
 
+On success: payment `PAID` with `receipt_no` `RCP-YYYY-NNNNN`, `provider_reference` and `paid_at`;
+a `RECEIPT` document; the application moves to `PAYMENT_PAID`.
+
 **Response 200**
 ```json
 {
   "success": true,
   "data": {
-    "id": 7, "amount": "500", "status": "PAID", "method": "MOCK",
-    "receiptNo": "MCA-RCT-2026-00007", "providerReference": "MOCK-5f2c9a1e", "paidAt": "2026-12-01T09:45:00.000Z"
+    "id": 7, "amount": "1500", "status": "PAID", "method": "MOCK",
+    "invoiceNo": "INV-2026-00007", "receiptNo": "RCP-2026-00007", "providerReference": "MOCK-5f2c9a1e",
+    "paidAt": "2026-12-01T09:45:00.000Z", "applicationStatus": "PAYMENT_PAID"
   },
   "message": "Payment received"
 }
@@ -626,19 +666,25 @@ switched off when `NODE_ENV=production` (it then answers 404).
 | 401 | `Please log in` | No or bad token |
 | 403 | `Only citizens can pay` | Officer or admin token |
 | 404 | `Payment not found` | Unknown id, someone else's payment, or production |
-| 409 | `This payment is already PAID` | Status is not `PENDING` |
+| 409 | `This payment is already PAID` | Payment status is not `PENDING` |
+| 409 | `This application is not waiting for payment` | Application is not `PENDING_PAYMENT` |
 
 ---
 
 ### Certificate endpoints
 
-A certificate is created automatically when an application of a certificate-issuing service is
-`APPROVED` (no endpoint: it runs from the status-change hook, see Notifications below). It is a PDF
-with a QR code linking to the public verify page.
+All three services issue a **GS3** certificate (artist certificate, event permit, grant certificate)
+and a **letter**. When an admin moves an application to `APPROVED_FOR_ISSUANCE`, the status hook
+generates both PDFs (`GS3` and `LETTER` documents), saves the certificate (D13: `certificate_no`,
+random `verification_code`, `valid_from`, `valid_to`, `status` `VALID`) and the signature (A1: signer,
+role, `signed_at`, `sha256` of the final PDF), then moves the application to `PERMIT_ISSUED`.
+
+The GS3 carries a QR code linking to the public verify page, the placeholder emblem and the
+"SPECIMEN, student project, not valid" watermark (A7).
 
 #### GET /certificates/:id/pdf
 
-Downloads the certificate PDF. Same access rule and 404 behaviour as `GET /documents/:id`.
+Downloads the GS3 PDF. Same access rule and 403/404 behaviour as `GET /documents/:id`.
 
 ---
 
@@ -672,17 +718,29 @@ Public check that a certificate is genuine (what the QR code opens). Shows as li
 {
   "success": true,
   "data": {
-    "certificateNo": "MCA-CERT-2026-00003",
+    "certificateNo": "CRT-2026-00003",
     "serviceName": "Artist / Creative Registration",
     "holderName": "Test Citizen",
     "issuedAt": "2026-12-01T10:00:00.000Z",
-    "expiresAt": "2027-12-01T10:00:00.000Z",
-    "status": "VALID"
+    "validFrom": "2026-12-01T10:00:00.000Z",
+    "validTo": "2027-12-01T10:00:00.000Z",
+    "status": "VALID",
+    "signature": {
+      "signer": "Test Admin",
+      "role": "ADMIN",
+      "signedAt": "2026-12-01T10:00:00.000Z",
+      "sha256": "9b1f…c4d2",
+      "fingerprintMatches": true
+    }
   },
   "message": "Certificate found"
 }
 ```
-`status` is `VALID`, `REVOKED` or `EXPIRED` (past `expiresAt`). Never returns the NRC, email, phone or form answers.
+- `status` is `VALID`, `REVOKED`, `EXPIRED` (after `validTo`) or `NOT_YET_VALID` (before `validFrom`, e.g. an event permit before the event).
+- **Fingerprint check:** the server hashes the stored GS3 PDF again and compares it with the `sha256`
+  saved when it was signed (A1). `fingerprintMatches: false` means the stored file changed after
+  signing. Anyone can also hash their own copy and compare it with `sha256`.
+- Never returns an NRC, email, phone, bank details or form answers.
 
 **Response 404:** `No certificate matches this code`.
 
@@ -690,18 +748,24 @@ Public check that a certificate is genuine (what the QR code opens). Shows as li
 
 ### Notifications (no endpoint)
 
-Person 3's status change calls `onStatusChange(application, from, to)` **after** the change is
-saved. It sends the citizen an email (Nodemailer; Mailpit at `http://localhost:8025` in development)
-and, on `APPROVED`, creates the certificate. If an email fails, the status change still stands: the
-error is logged without personal data.
+Person 3's status change calls `onStatusChange(application, from, to, actor, comment)` **after** the
+change is saved. `actor` is who made the change (`{ id, name, role }`), `comment` the officer's
+comment or `null`.
+
+| `to` | What the hook does |
+|---|---|
+| `SUBMITTED` | Email: application received (reference number) |
+| `REVERTED` | Email: what to fix, with the officer's `comment` |
+| `APPROVED_FOR_PAYMENT` | Creates the invoice, moves to `PENDING_PAYMENT`, emails the invoice |
+| `PAYMENT_PAID` | Emails the receipt |
+| `APPROVED_FOR_ISSUANCE` | Generates the GS3 and letter, saves certificate and signature (`actor` signs), moves to `PERMIT_ISSUED`, emails the citizen |
+| `REJECTED` | Email with the `comment`; after payment, the payment becomes `REFUNDED` (A3) |
+
+Emails go to Mailpit (`http://localhost:8025`) in development (A6). If an email fails, the status
+change still stands: the error is logged without personal data (D18).
 
 ### Open questions (for the DB session)
 - **Decided 26 Nov: kwacha everywhere.** 
 - **File fields:** the upload endpoint comes later. Until then, should file fields be skipped by validation?
-- **Person 6: uploads before submit.** `documents.application_id` must become nullable (linked on submit). Delete uploads never attached after 24 hours?
-- **Person 6: "assigned officer".** Applications have no assigned officer today. For downloads: any officer, or add `assigned_officer_id`?
-- **Person 6: when is the fee paid?** Before officer review, before approval, or before the certificate is issued?
-- **Person 6: certificates.** Which services issue one, how long is it valid, and is `MCA-CERT-YYYY-NNNNN` the right number format?
-- **Person 6: 429.** `GET /verify/:code` needs rate limiting. Add `429 Too Many Requests` to the status codes table?
-- **Person 6: returned applications.** When an officer RETURNs an application, how does the citizen replace a file and resubmit? There is no resubmit endpoint yet (Person 3's flow).
-- **Person 6: removing a wrong upload.** Add `DELETE /documents/:id` (owner only, only while not attached to an application)?
+- **Person 6: certificates.** Validity and number format are with Person 1. The decision log proposes `CRT-YYYY-NNNNN` (A2) and validity per service (A8): to be confirmed.
+- **Person 6: follow-up PR.** Invoice and receipt downloads, the officer's payment check (`verified_by_id`, `verified_at`, D12) and refunds.
