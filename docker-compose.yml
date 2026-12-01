@@ -31,5 +31,18 @@ services:
       db:
         condition: service_healthy
 
+  # Catches every email the backend sends in development, so nothing reaches a real inbox.
+  # Read them at http://localhost:8025. The backend sends to localhost:1025 (SMTP).
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    container_name: mca-mailpit
+    restart: unless-stopped
+    ports:
+      # 127.0.0.1 = only this PC can open the mailbox, not other devices on the Wi-Fi.
+      - "127.0.0.1:8025:8025"   # web page to read the emails
+      - "127.0.0.1:1025:1025"   # SMTP: where the backend sends them
+    environment:
+      MP_MAX_MESSAGES: 500      # keep the newest 500 emails, delete older ones
+
 volumes:
   mca_pgdata:

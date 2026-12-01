@@ -97,6 +97,13 @@ Open http://localhost:8080 and log in:
 
 Server is `db` (the name inside Docker), whatever your `POSTGRES_PORT` is.
 
+### 5a. Emails in development (Mailpit)
+`docker compose up -d` also starts **Mailpit** (`mca-mailpit`). It catches every email the backend
+sends, so nothing reaches a real inbox. Read them at http://localhost:8025.
+
+The backend sends to `localhost:1025` (see `SMTP_HOST` and `SMTP_PORT` in the backend's `.env`).
+Both ports only open on your own PC.
+
 ## 6. Backend and frontend
 
 ### Backend
@@ -132,7 +139,7 @@ Coming soon (Person 4).
 
 | Command | What it does |
 |---|---|
-| `docker compose up -d` | Start the database |
+| `docker compose up -d` | Start the database, Adminer and Mailpit |
 | `docker compose stop` | Stop it (data is kept) |
 | `docker ps` | See what's running, and whether the database is `(healthy)` |
 | `docker compose down -v` | Delete everything and start fresh (**data is lost**) |
