@@ -63,12 +63,12 @@ Every response uses the same shape.
 | POST | `/auth/login` | Public (citizens) | Person 2 | Built |
 | POST | `/auth/staff/login` | Public (officers, admins) | Person 5 | Draft |
 | GET | `/auth/me` | Logged in | Person 2 | Built |
-| GET | `/services` | Public | Person 3 | To do |
-| GET | `/services/:slug` | Public | Person 3 | To do |
+| GET | `/services` | Public | Person 3 | Built|
+| GET | `/services/:slug` | Public | Person 3 | Built |
 | POST | `/services` | Admin | Person 5 | Draft |
 | PUT | `/services/:id` | Admin | Person 5 | Draft |
-| POST | `/applications` | Citizen | Person 3 | To do |
-| GET | `/applications/mine` | Citizen | Person 3 | To do |
+| POST | `/applications` | Citizen | Person 3 | Built |
+| GET | `/applications/mine` | Citizen | Person 3 | Draft (until PR #12 merges) |
 | GET | `/applications/queue` | Officer, Admin | Person 5 | Draft |
 | GET | `/applications/:referenceNo` | Owner, Officer, Admin | Person 5 | Draft |
 | GET | `/applications/:id/history` | Owner, Officer, Admin | Person 5 | Draft |
@@ -79,6 +79,12 @@ Every response uses the same shape.
 | GET | `/admin/staff` | Admin | Person 5 | Draft |
 | POST | `/admin/staff` | Admin | Person 5 | Draft |
 | PATCH | `/admin/staff/:id` | Admin | Person 5 | Draft |
+| POST | `/documents` | Citizen | Person 6 | Draft |
+| GET | `/documents/:id` | Owner, Officer, Admin | Person 6 | Draft |
+| POST | `/payments/:id/mock-pay` | Owner (citizen) | Person 6 | Draft |
+| GET | `/certificates/:id/pdf` | Owner, Officer, Admin | Person 6 | Draft |
+| PATCH | `/certificates/:id/revoke` | Admin | Person 6 | Draft |
+| GET | `/verify/:code` | Public | Person 6 | Draft |
 
 Status: **To do** → **Draft** (written here) → **Agreed** (team approved) → **Built**
 
@@ -537,6 +543,201 @@ Numbers for the dashboard. Admin only.
 ```
 `overdue` = open applications older than `slaDays`.
 
+## Documents, payments and certificates (Person 6)
+
+Draft: column names follow the proposals for the DB session and may change there.
+
+### How a file gets onto an application
+
+1. The citizen uploads each file **before** submitting: `POST /documents` returns document ids.
+2. In `POST /applications`, a file field's answer is the **list of those ids**, e.g. `"venuePermission": [41]`.
+3. On submit, the backend checks each id belongs to this user and this field, is not attached to
+   another application, and respects the field's `maxFiles`. Then it links the documents to the application.
+
+Files are stored on the server's disk, outside Git and outside any public folder. They are only
+ever served through `GET /documents/:id`, which checks who is asking. Each file is saved under a random name (e.g. `3f9c…e1.pdf`); `originalName` is kept only for the download, never used as a path.
+
+### Document endpoints
+#### POST /documents
+
+Uploads the file(s) for one file field of a service's form.
+
+- **Auth:** Logged in, role `CITIZEN`
+- **Request body:** `multipart/form-data` (not JSON)
+
+| Field | Required | Rules |
+|---|---|---|
+| `serviceSlug` | Yes | A published service, e.g. `event-permit` |
+| `fieldName` | Yes | A field of type `file` in that service's form, e.g. `venuePermission` |
+| `files` | Yes | One or more files, checked against the field's `accept`, `maxSizeMB` and `maxFiles` |
+
+Send `serviceSlug` and `fieldName` **before** `files` in the form data, so the server knows the field's rules before the file arrives.
+
+The file type is worked out from the file's **content** (its first bytes), not from its name or
+extension. A `.pdf` that is really something else is refused.
+
+**Response 201**
+```json
+{
+  "success": true,
+  "data": {
+    "documents": [
+      { "id": 41, "fieldName": "venuePermission", "originalName": "venue-letter.pdf", "mimeType": "application/pdf", "sizeBytes": 248331, "uploadedAt": "2026-12-01T09:30:00.000Z" }
+    ]
+  },
+  "message": "File uploaded"
+}
+```
+
+**Errors**
+
+| Status | Message | When |
+|---|---|---|
+| 400 | `serviceSlug is required` | No slug sent |
+| 400 | `fieldName is required` | No field name sent |
+| 400 | `Choose a file to upload` | No file sent |
+| 400 | `venuePermission is not a file field of this service` | Unknown field, or not `type: "file"` |
+| 400 | `Venue permission must be a PDF, JPEG or PNG file` | Type not in `accept` |
+| 400 | `Venue permission must be 5 MB or smaller` | Bigger than `maxSizeMB` |
+| 400 | `Venue permission takes at most 1 file` | More than `maxFiles` in this upload (checked again in total on submit) |
+| 401 | `Please log in` | No or bad token |
+| 403 | `Only citizens can upload application files` | Officer or admin token |
+| 404 | `Service not found` | Unknown or unpublished slug |
+
+---
+
+#### GET /documents/:id
+
+Downloads one uploaded file.
+
+- **Auth:** Logged in. Allowed: the citizen who uploaded it, officers and admins (see open question on "assigned officer").
+- **Response 200:** the file itself (not JSON), with `Content-Type` from the stored `mimeType` and
+  `Content-Disposition: attachment; filename="<originalName>"`.
+
+**Errors** (JSON, as usual)
+
+| Status | Message | When |
+|---|---|---|
+| 401 | `Please log in` | No or bad token |
+| 404 | `Document not found` | Unknown id, **or** a citizen asking for someone else's file |
+
+A citizen gets 404 rather than 403 for another person's file, so ids can't be used to find out which documents exist.
+
+---
+
+### Payment endpoints
+
+`POST /applications` already creates one `PENDING` payment with the fee (kwacha). The payment's
+`id` comes back in `GET /applications/:referenceNo` under `payments`.
+
+#### POST /payments/:id/mock-pay
+
+Pays a pending payment with the mock provider (no real money). For development and demos only:
+switched off when `NODE_ENV=production` (it then answers 404).
+
+- **Auth:** Logged in, role `CITIZEN`, owner of the payment's application
+- **Request body:**
+
+| Field | Required | Rules |
+|---|---|---|
+| `method` | Yes | `MOCK` for now. Later: `MOBILE_MONEY`, `CARD`, `BANK` |
+
+**Response 200**
+```json
+{
+  "success": true,
+  "data": {
+    "id": 7, "amount": "500", "status": "PAID", "method": "MOCK",
+    "receiptNo": "MCA-RCT-2026-00007", "providerReference": "MOCK-5f2c9a1e", "paidAt": "2026-12-01T09:45:00.000Z"
+  },
+  "message": "Payment received"
+}
+```
+
+**Errors**
+
+| Status | Message | When |
+|---|---|---|
+| 400 | `method must be MOCK` | Missing or unknown method |
+| 401 | `Please log in` | No or bad token |
+| 403 | `Only citizens can pay` | Officer or admin token |
+| 404 | `Payment not found` | Unknown id, someone else's payment, or production |
+| 409 | `This payment is already PAID` | Status is not `PENDING` |
+
+---
+
+### Certificate endpoints
+
+A certificate is created automatically when an application of a certificate-issuing service is
+`APPROVED` (no endpoint: it runs from the status-change hook, see Notifications below). It is a PDF
+with a QR code linking to the public verify page.
+
+#### GET /certificates/:id/pdf
+
+Downloads the certificate PDF. Same access rule and 404 behaviour as `GET /documents/:id`.
+
+---
+
+#### PATCH /certificates/:id/revoke
+
+Revokes a certificate, e.g. a permit issued by mistake. It can't be undone; a new application is needed.
+
+- **Auth:** Logged in, role `ADMIN`
+- **Request body:**
+
+| Field | Required | Rules |
+|---|---|---|
+| `reason` | Yes | 1 to 1000 characters. Shown on the verify page as "Revoked", not the reason itself |
+
+**Response 200:** the certificate with `status: "REVOKED"`, `revokedAt` and `revokeReason`. The
+revocation is also written to the application's history.
+
+**Errors:** 400 `A reason is required to revoke a certificate`, 401, 403 `Only an admin can revoke a certificate`, 404 `Certificate not found`, 409 `This certificate is already revoked`.
+
+---
+
+#### GET /verify/:code
+
+Public check that a certificate is genuine (what the QR code opens). Shows as little personal data as possible.
+
+- **Auth:** None
+- **Limits:** rate-limited per IP, so codes can't be guessed by trying many (429 `Too many checks, try again later`)
+
+**Response 200**
+```json
+{
+  "success": true,
+  "data": {
+    "certificateNo": "MCA-CERT-2026-00003",
+    "serviceName": "Artist / Creative Registration",
+    "holderName": "Test Citizen",
+    "issuedAt": "2026-12-01T10:00:00.000Z",
+    "expiresAt": "2027-12-01T10:00:00.000Z",
+    "status": "VALID"
+  },
+  "message": "Certificate found"
+}
+```
+`status` is `VALID`, `REVOKED` or `EXPIRED` (past `expiresAt`). Never returns the NRC, email, phone or form answers.
+
+**Response 404:** `No certificate matches this code`.
+
+---
+
+### Notifications (no endpoint)
+
+Person 3's status change calls `onStatusChange(application, from, to)` **after** the change is
+saved. It sends the citizen an email (Nodemailer; Mailpit at `http://localhost:8025` in development)
+and, on `APPROVED`, creates the certificate. If an email fails, the status change still stands: the
+error is logged without personal data.
+
 ### Open questions (for the DB session)
 - **Decided 26 Nov: kwacha everywhere.** 
 - **File fields:** the upload endpoint comes later. Until then, should file fields be skipped by validation?
+- **Person 6: uploads before submit.** `documents.application_id` must become nullable (linked on submit). Delete uploads never attached after 24 hours?
+- **Person 6: "assigned officer".** Applications have no assigned officer today. For downloads: any officer, or add `assigned_officer_id`?
+- **Person 6: when is the fee paid?** Before officer review, before approval, or before the certificate is issued?
+- **Person 6: certificates.** Which services issue one, how long is it valid, and is `MCA-CERT-YYYY-NNNNN` the right number format?
+- **Person 6: 429.** `GET /verify/:code` needs rate limiting. Add `429 Too Many Requests` to the status codes table?
+- **Person 6: returned applications.** When an officer RETURNs an application, how does the citizen replace a file and resubmit? There is no resubmit endpoint yet (Person 3's flow).
+- **Person 6: removing a wrong upload.** Add `DELETE /documents/:id` (owner only, only while not attached to an application)?
