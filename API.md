@@ -767,5 +767,5 @@ change still stands: the error is logged without personal data (D18).
 ### Open questions (for the DB session)
 - **Decided 26 Nov: kwacha everywhere.** 
 - **File fields:** the upload endpoint comes later. Until then, should file fields be skipped by validation?
-- **Person 6: certificates.** Validity and number format are with Person 1. The decision log proposes `CRT-YYYY-NNNNN` (A2) and validity per service (A8): to be confirmed.
+- **Person 6: certificates.** Number format `CRT-YYYY-NNNNN` (A2), separate from the application's `MCA-` reference. Validity per service as in A8, to be confirmed by Person 1.
 - **Person 6: follow-up PR.** Invoice and receipt downloads, the officer's payment check (`verified_by_id`, `verified_at`, D12) and refunds.
