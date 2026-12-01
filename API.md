@@ -80,7 +80,9 @@ Every response uses the same shape.
 | POST | `/documents` | Citizen | Person 6 | Draft |
 | GET | `/documents/:id` | Owner, assigned officer, Admin | Person 6 | Draft |
 | DELETE | `/documents/:id` | Owner | Person 6 | Draft |
+| GET | `/applications/:referenceNo/documents` | Owner, assigned officer, Admin | Person 6 | Draft |
 | POST | `/payments/:id/mock-pay` | Owner (citizen) | Person 6 | Draft |
+| PATCH | `/payments/:id/verify` | Assigned officer, Admin | Person 6 | Draft |
 | GET | `/certificates/:id/pdf` | Owner, assigned officer, Admin | Person 6 | Draft |
 | PATCH | `/certificates/:id/revoke` | Admin | Person 6 | Draft |
 | GET | `/verify/:code` | Public | Person 6 | Draft |
@@ -615,6 +617,32 @@ Removes a wrong upload before it is used.
 
 ---
 
+#### GET /applications/:referenceNo/documents
+
+Lists every document of one application: the citizen's uploads and the generated ones (GS1, GS2
+notices, letters, invoice, receipt, GS3). Each is downloaded with `GET /documents/:id`.
+
+- **Auth:** Logged in. The owner, the assigned case officer and admins (A5).
+
+**Response 200**
+```json
+{
+  "success": true,
+  "data": {
+    "documents": [
+      { "id": 41, "kind": "UPLOAD", "fieldName": "venuePermission", "originalName": "venue-letter.pdf", "mimeType": "application/pdf", "sizeBytes": 248331, "createdAt": "2026-12-01T09:30:00.000Z" },
+      { "id": 52, "kind": "GS1", "fieldName": null, "originalName": "GS1-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 91210, "createdAt": "2026-12-01T09:40:00.000Z" },
+      { "id": 53, "kind": "GS2", "fieldName": null, "originalName": "GS2-submission-received-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 60433, "createdAt": "2026-12-01T09:40:01.000Z" }
+    ]
+  },
+  "message": "Documents retrieved"
+}
+```
+
+**Errors:** 401, 403 `Only the assigned case officer can see these documents`, 404 `Application not found` (also for a citizen asking about someone else's application).
+
+---
+
 ### Payment endpoints
 
 Payment comes **after** approval for payment (A3), not at submit:
@@ -643,7 +671,8 @@ switched off when `NODE_ENV=production` (it then answers 404).
 | `method` | Yes | `MOCK` for now. Later: `MOBILE_MONEY`, `CARD`, `BANK` |
 
 On success: payment `PAID` with `receipt_no` `RCP-YYYY-NNNNN`, `provider_reference` and `paid_at`;
-a `RECEIPT` document; the application moves to `PAYMENT_PAID`.
+a `RECEIPT` document (it shows the payment method); the application moves to `PAYMENT_PAID`.
+The invoice and receipt PDFs are listed in `GET /applications/:referenceNo/documents`.
 
 **Response 200**
 ```json
@@ -671,13 +700,32 @@ a `RECEIPT` document; the application moves to `PAYMENT_PAID`.
 
 ---
 
+#### PATCH /payments/:id/verify
+
+The case officer confirms the payment arrived, before the admin approves for issuance. A check, not a
+status (D12): it records `verified_by_id` and `verified_at`.
+
+- **Auth:** Logged in. The application's assigned case officer, or an admin
+- **Rule:** the payment must be `PAID` and not yet verified
+- **Request body:** none
+
+**Response 200:** the payment with `verifiedBy: { id, name }` and `verifiedAt`. Message `Payment verified`.
+
+**Errors:** 401, 403 `Only the assigned case officer can verify this payment`, 404 `Payment not found`, 409 `This payment is not PAID yet`, 409 `This payment is already verified`.
+
+Person 3's status change should refuse `PAYMENT_PAID` → `APPROVED_FOR_ISSUANCE` until the payment is verified.
+
+---
+
 ### Certificate endpoints
 
-All three services issue a **GS3** certificate (artist certificate, event permit, grant certificate)
-and a **letter**. When an admin moves an application to `APPROVED_FOR_ISSUANCE`, the status hook
-generates both PDFs (`GS3` and `LETTER` documents), saves the certificate (D13: `certificate_no`,
-random `verification_code`, `valid_from`, `valid_to`, `status` `VALID`) and the signature (A1: signer,
-role, `signed_at`, `sha256` of the final PDF), then moves the application to `PERMIT_ISSUED`.
+All three services issue a **GS3** (artist certificate, event permit, grant certificate) and a
+**letter** (certificate letter, decision letter with conditions, award letter). When an admin
+approves and signs for issuance (`APPROVED_FOR_ISSUANCE`), the status hook generates both PDFs
+(`GS3` and `LETTER` documents) and the GS2 "Permit issued", saves the certificate (D13:
+`certificate_no` `CRT-YYYY-NNNNN`, random `verification_code`, `valid_from`, `valid_to`, `status`
+`VALID`) and the signature (A1: signer, role, `signed_at`, `sha256` of the final PDF), then moves the
+application to `PERMIT_ISSUED`.
 
 The GS3 carries a QR code linking to the public verify page, the placeholder emblem and the
 "SPECIMEN, student project, not valid" watermark (A7).
@@ -746,20 +794,47 @@ Public check that a certificate is genuine (what the QR code opens). Shows as li
 
 ---
 
-### Notifications (no endpoint)
+### Generated documents (no endpoint)
 
-Person 3's status change calls `onStatusChange(application, from, to, actor, comment)` **after** the
-change is saved. `actor` is who made the change (`{ id, name, role }`), `comment` the officer's
-comment or `null`.
+Adapted from the government GS forms. All are PDFs with the placeholder emblem and the
+"SPECIMEN, student project, not valid" watermark (A7), stored as documents of the matching `kind`.
+
+| Document | When | Contents | Who sees it |
+|---|---|---|---|
+| **GS1** Application for a Government Service | `SUBMITTED` | Case details, applicant, consent disclaimer, applicant signature; Annex A applicant details, Annex B service details (all form answers, labelled from the form_schema), Annex C eligibility (grant: the approved artist registration; all: uploaded documents) | Applicant, staff on the case |
+| **GS2** Notice of Government Action | `SUBMITTED` ("Submission received"), `PENDING_PAYMENT` ("Payment required"), `PERMIT_ISSUED` ("Permit issued"); suggested also `REVERTED`, `REJECTED` | Case details, notice type, action required, instructions, document links, final decision, help desk | Applicant (also emailed) |
+| **LETTER** | `APPROVED_FOR_PAYMENT` (decision letter), `PERMIT_ISSUED` (certificate / award letter) | The decision, conditions for the event permit | Applicant, staff |
+| **INVOICE** | `APPROVED_FOR_PAYMENT` | `INV-` number, amount (kwacha), service, reference | Applicant, staff |
+| **RECEIPT** | `PAYMENT_PAID` | `RCP-` number, amount, **method**, `paid_at`, provider reference | Applicant, staff |
+| **GS3** Authorisation Document | `PERMIT_ISSUED` | QR code to `/api/verify/:code`, issuing authority "Ministry of Culture and Arts", document number, valid from/to, holder, service details, conditions, digital signature | Applicant, staff, anyone verifying |
+
+Fields we don't collect (passport, representative, village) are left out of the GS layouts.
+
+**Signature block** (on every signed document, like the government one): emblem, then
+"Digitally signed by: `<name>` / Reason: `<reference no.>` / Location: Ministry of Culture and Arts,
+`<station>` / Date: `<date time>`". Each signature is stored (A1: signer, role, application,
+document, reason, location, `signed_at`, `sha256` of the final PDF). The admin signs the decision
+letter at `APPROVED_FOR_PAYMENT` and the GS3 and letter at `APPROVED_FOR_ISSUANCE`.
+
+**Applicant's signature on the GS1 (proposal for Person 3's `POST /applications`):** the request adds
+`"declaration": { "typedName": "Test Citizen", "agreed": true }`. Submitting without `agreed: true`
+or with an empty `typedName` is a 400. The GS1 then shows the typed name, the declaration tick, the
+time and the PDF's fingerprint.
+
+### Notifications and the status hook (no endpoint)
+
+Person 3's `updateStatus` (`src/modules/applications/applications.service.js`), and the submit, call
+`onStatusChange(application, from, to, actor, comment)` **after** the change is saved. `actor` is who
+made the change (`{ id, name, role }`), `comment` the officer's comment or `null`.
 
 | `to` | What the hook does |
 |---|---|
-| `SUBMITTED` | Email: application received (reference number) |
-| `REVERTED` | Email: what to fix, with the officer's `comment` |
-| `APPROVED_FOR_PAYMENT` | Creates the invoice, moves to `PENDING_PAYMENT`, emails the invoice |
-| `PAYMENT_PAID` | Emails the receipt |
-| `APPROVED_FOR_ISSUANCE` | Generates the GS3 and letter, saves certificate and signature (`actor` signs), moves to `PERMIT_ISSUED`, emails the citizen |
-| `REJECTED` | Email with the `comment`; after payment, the payment becomes `REFUNDED` (A3) |
+| `SUBMITTED` | GS1 (with the applicant's signature) and GS2 "Submission received"; emails the GS2 |
+| `REVERTED` | Email with the officer's `comment` (what to fix); GS2 suggested |
+| `APPROVED_FOR_PAYMENT` | Decision letter (signed by `actor`), invoice, GS2 "Payment required"; creates the payment and moves to `PENDING_PAYMENT`; emails the GS2 |
+| `PAYMENT_PAID` | Receipt; emails it |
+| `APPROVED_FOR_ISSUANCE` | GS3 and letter (signed by `actor`), certificate, GS2 "Permit issued"; moves to `PERMIT_ISSUED`; emails the GS2 |
+| `REJECTED` | Email with the `comment`; after payment, the payment becomes `REFUNDED` (A3); GS2 suggested |
 
 Emails go to Mailpit (`http://localhost:8025`) in development (A6). If an email fails, the status
 change still stands: the error is logged without personal data (D18).
@@ -768,4 +843,7 @@ change still stands: the error is logged without personal data (D18).
 - **Decided 26 Nov: kwacha everywhere.** 
 - **File fields:** the upload endpoint comes later. Until then, should file fields be skipped by validation?
 - **Person 6: certificates.** Number format `CRT-YYYY-NNNNN` (A2), separate from the application's `MCA-` reference. Validity per service as in A8, to be confirmed by Person 1.
-- **Person 6: follow-up PR.** Invoice and receipt downloads, the officer's payment check (`verified_by_id`, `verified_at`, D12) and refunds.
+- **Person 6 with Person 3: the hook.** Is `onStatusChange(application, from, to, actor, comment)`, called after the save from `updateStatus` and the submit, the right contract? And the `declaration` on `POST /applications` for the GS1 signature?
+- **Person 6 with Person 3: issuance needs a verified payment.** `PAYMENT_PAID` → `APPROVED_FOR_ISSUANCE` refused until `verified_at` is set?
+- **Person 6: GS2 for REVERTED and REJECTED.** Suggested in the brief; add them?
+- **Person 6 with the team lead:** each service's validity period and standard conditions for the GS3 and letter.
