@@ -652,7 +652,8 @@ Payment comes **after** approval for payment (A3), not at submit:
 - `POST /applications` saves the fee as `fee_amount` (D3). It does **not** create a payment.
 - When an admin moves the application to `APPROVED_FOR_PAYMENT`, the status hook (see Notifications)
   creates the payment: invoice number `INV-YYYY-NNNNN` (A2), amount copied from `fee_amount`,
-  status `PENDING`, an `INVOICE` document, and moves the application to `PENDING_PAYMENT`.
+  status `PENDING`, an `INVOICE` document, then moves the application to `PENDING_PAYMENT` through
+  Person 3's `applyStatusChange` (see Notifications).
 - The Arts Grant has no fee and skips payment (`UNDER_REVIEW` → `APPROVED_FOR_ISSUANCE`).
 
 The payment's `id` comes back in `GET /applications/:referenceNo` under `payments`.
@@ -713,7 +714,8 @@ status (D12): it records `verified_by_id` and `verified_at`.
 
 **Errors:** 401, 403 `Only the assigned case officer can verify this payment`, 404 `Payment not found`, 409 `This payment is not PAID yet`, 409 `This payment is already verified`.
 
-Person 3's status change should refuse `PAYMENT_PAID` → `APPROVED_FOR_ISSUANCE` until the payment is verified.
+Person 3's status change refuses `PAYMENT_PAID` → `APPROVED_FOR_ISSUANCE` with 409 `Verify the payment first`
+until `verified_at` is set (added with the payment statuses, after migration 6).
 
 ---
 
@@ -725,7 +727,7 @@ approves and signs for issuance (`APPROVED_FOR_ISSUANCE`), the status hook gener
 (`GS3` and `LETTER` documents) and the GS2 "Permit issued", saves the certificate (D13:
 `certificate_no` `CRT-YYYY-NNNNN`, random `verification_code`, `valid_from`, `valid_to`, `status`
 `VALID`) and the signature (A1: signer, role, `signed_at`, `sha256` of the final PDF), then moves the
-application to `PERMIT_ISSUED`.
+application to `PERMIT_ISSUED` through Person 3's `applyStatusChange`.
 
 The GS3 carries a QR code linking to the public verify page, the placeholder emblem and the
 "SPECIMEN, student project, not valid" watermark (A7).
@@ -816,34 +818,52 @@ Fields we don't collect (passport, representative, village) are left out of the 
 document, reason, location, `signed_at`, `sha256` of the final PDF). The admin signs the decision
 letter at `APPROVED_FOR_PAYMENT` and the GS3 and letter at `APPROVED_FOR_ISSUANCE`.
 
-**Applicant's signature on the GS1 (proposal for Person 3's `POST /applications`):** the request adds
-`"declaration": { "typedName": "Test Citizen", "agreed": true }`. Submitting without `agreed: true`
-or with an empty `typedName` is a 400. The GS1 then shows the typed name, the declaration tick, the
-time and the PDF's fingerprint.
+**Applicant's signature on the GS1 (agreed with Person 3):** `POST /applications` requires, outside
+`formData`, `"declaration": { "typedName": "Test Citizen", "agreed": true }`. Without `agreed: true`,
+or with a `typedName` that doesn't match the account's name (ignoring case and spaces), it answers
+400 `Tick the declaration and type your name to submit`. Person 3 passes the declaration to the hook
+in `extra` (below); once migration 8 exists it is also stored in `signatures`. The GS1 shows the typed
+name, the declaration tick, the time and the PDF's fingerprint.
 
 ### Notifications and the status hook (no endpoint)
 
-Person 3's `updateStatus` (`src/modules/applications/applications.service.js`), and the submit, call
-`onStatusChange(application, from, to, actor, comment)` **after** the change is saved. `actor` is who
-made the change (`{ id, name, role }`), `comment` the officer's comment or `null`.
+Agreed with Person 3 (PR #42):
+
+```js
+onStatusChange(application, from, to, actor, comment, extra = {})
+```
+
+- **Where:** `src/modules/notifications/onStatusChange.js` (Person 6). Person 3's `updateStatus` and the
+  submit call it **after** the status and history are saved, outside the transaction, **without
+  waiting** for it: `onStatusChange(...).catch(...)`. A slow PDF never delays the officer's answer.
+- `actor` is who made the change: `{ id, name, role }`. Person 3 looks up the name. Changes made by the
+  system (e.g. auto-assign at submit, D6) use `{ id: null, name: 'System', role: 'SYSTEM' }`.
+- `comment` is the officer's comment or `null`. `extra` carries anything else, e.g. `{ declaration }` at submit.
+- **The hook never writes a status itself.** For the system moves (`APPROVED_FOR_PAYMENT` →
+  `PENDING_PAYMENT`, `APPROVED_FOR_ISSUANCE` → `PERMIT_ISSUED`) it calls Person 3's
+  `applyStatusChange(applicationId, to, actor, comment)`, which saves the status and its history row
+  (D7, `from_status` / `to_status`) and then calls the hook again for the new status. So every change
+  has history and fires the hook. The hook for `PENDING_PAYMENT` and `PERMIT_ISSUED` only sends emails,
+  so there is no loop.
+- The hook catches its own errors and logs them without personal data (D18); it never throws back.
 
 | `to` | What the hook does |
 |---|---|
-| `SUBMITTED` | GS1 (with the applicant's signature) and GS2 "Submission received"; emails the GS2 |
+| `SUBMITTED` | GS1 (with the applicant's signature from `extra.declaration`) and GS2 "Submission received" |
 | `REVERTED` | Email with the officer's `comment` (what to fix); GS2 suggested |
-| `APPROVED_FOR_PAYMENT` | Decision letter (signed by `actor`), invoice, GS2 "Payment required"; creates the payment and moves to `PENDING_PAYMENT`; emails the GS2 |
+| `APPROVED_FOR_PAYMENT` | Decision letter (signed by `actor`), invoice, GS2 "Payment required", creates the payment; then `applyStatusChange(id, 'PENDING_PAYMENT', System)` |
+| `PENDING_PAYMENT` | Emails the GS2 "Payment required" with the invoice |
 | `PAYMENT_PAID` | Receipt; emails it |
-| `APPROVED_FOR_ISSUANCE` | GS3 and letter (signed by `actor`), certificate, GS2 "Permit issued"; moves to `PERMIT_ISSUED`; emails the GS2 |
+| `APPROVED_FOR_ISSUANCE` | GS3 and letter (signed by `actor`), certificate, GS2 "Permit issued"; then `applyStatusChange(id, 'PERMIT_ISSUED', System)` |
+| `PERMIT_ISSUED` | Emails the GS2 "Permit issued" with the GS3 and letter |
 | `REJECTED` | Email with the `comment`; after payment, the payment becomes `REFUNDED` (A3); GS2 suggested |
 
-Emails go to Mailpit (`http://localhost:8025`) in development (A6). If an email fails, the status
-change still stands: the error is logged without personal data (D18).
+The `SUBMITTED` email goes out with the GS2 "Submission received". Emails go to Mailpit
+(`http://localhost:8025`) in development (A6). If an email fails, the status change still stands.
 
 ### Open questions (for the DB session)
 - **Decided 26 Nov: kwacha everywhere.** 
 - **File fields:** the upload endpoint comes later. Until then, should file fields be skipped by validation?
 - **Person 6: certificates.** Number format `CRT-YYYY-NNNNN` (A2), separate from the application's `MCA-` reference. Validity per service as in A8, to be confirmed by Person 1.
-- **Person 6 with Person 3: the hook.** Is `onStatusChange(application, from, to, actor, comment)`, called after the save from `updateStatus` and the submit, the right contract? And the `declaration` on `POST /applications` for the GS1 signature?
-- **Person 6 with Person 3: issuance needs a verified payment.** `PAYMENT_PAID` → `APPROVED_FOR_ISSUANCE` refused until `verified_at` is set?
 - **Person 6: GS2 for REVERTED and REJECTED.** Suggested in the brief; add them?
 - **Person 6 with the team lead:** each service's validity period and standard conditions for the GS3 and letter.
