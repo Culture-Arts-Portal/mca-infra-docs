@@ -455,10 +455,9 @@
           "required": true,
           "accept": [
             "application/pdf",
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           ],
-          "maxSizeMB": 5,
+          "maxSizeMB": 2,
           "maxFiles": 1
         },
         {
@@ -467,11 +466,9 @@
           "label": "Work plan or timeline",
           "required": true,
           "accept": [
-            "application/pdf",
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            "application/pdf"
           ],
-          "maxSizeMB": 5,
+          "maxSizeMB": 2,
           "maxFiles": 1
         },
         {
@@ -485,7 +482,7 @@
             "image/jpeg",
             "image/png"
           ],
-          "maxSizeMB": 5,
+          "maxSizeMB": 2,
           "maxFiles": 1
         }
       ]

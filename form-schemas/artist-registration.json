@@ -141,6 +141,7 @@
           "type": "url",
           "label": "Links to your work",
           "placeholder": "YouTube, Audiomack or Instagram link",
+          "hint": "Audio and video samples go here as links (uploads are JPEG, PNG or PDF only).",
           "required": false
         },
         {
@@ -163,7 +164,7 @@
           "label": "NRC, front and back",
           "required": true,
           "accept": ["application/pdf", "image/jpeg", "image/png"],
-          "maxSizeMB": 5,
+          "maxSizeMB": 2,
           "maxFiles": 1
         },
         {
@@ -172,17 +173,17 @@
           "label": "Passport-size photo",
           "required": true,
           "accept": ["image/jpeg", "image/png"],
-          "maxSizeMB": 5,
+          "maxSizeMB": 2,
           "maxFiles": 1
         },
         {
           "name": "workSamples",
           "type": "file",
           "label": "Samples of your work",
-          "hint": "1 to 3 files: audio, images, video or PDF, up to 20 MB each.",
+          "hint": "1 to 3 files: JPEG, PNG or PDF, up to 2 MB each. Share audio and video as links below.",
           "required": true,
-          "accept": ["audio/*", "image/*", "video/*", "application/pdf"],
-          "maxSizeMB": 20,
+          "accept": ["image/jpeg", "image/png", "application/pdf"],
+          "maxSizeMB": 2,
           "maxFiles": 3
         },
         {
