@@ -101,3 +101,15 @@ The platform adds these to every service automatically, so they never appear in 
   "workSamples": [43, 44]
 }
 ```
+
+## Upload rules (A4)
+
+Decided in the DB session (docs/decisions/2026-11-27-db-design.md, A4): every file field uses
+
+```json
+"accept": ["application/pdf", "image/jpeg", "image/png"],
+"maxSizeMB": 2
+```
+
+The server checks the type from the file's content, not its name, and allows up to the field's `maxFiles`.
+Audio and video can't be uploaded: forms ask for a link instead (e.g. `workLink` in artist registration).
