@@ -401,12 +401,13 @@ Each service has approval steps in `workflow_steps`, e.g. the event permit: 1 Of
 | Action | From | To |
 |---|---|---|
 | `APPROVE` on a step that isn't the last | `SUBMITTED` / `UNDER_REVIEW` | `UNDER_REVIEW`, `currentStep` + 1 |
-| `APPROVE` on the last step | `SUBMITTED` / `UNDER_REVIEW` | `APPROVED_FOR_ISSUANCE` |
+| `APPROVE` on the last step, with a fee (`fee_amount` > 0) | `SUBMITTED` / `UNDER_REVIEW` | `APPROVED_FOR_PAYMENT` (D8, A3: payment comes next) |
+| `APPROVE` on the last step, no fee (e.g. Arts Grant) | `SUBMITTED` / `UNDER_REVIEW` | `APPROVED_FOR_ISSUANCE` |
 | `REJECT` (comment required) | `SUBMITTED` / `UNDER_REVIEW` | `REJECTED` |
 | `RETURN` (comment required) | `SUBMITTED` / `UNDER_REVIEW` | `REVERTED` |
 
 - An `OFFICER` may only act on steps whose `roleRequired` is `OFFICER`, on cases assigned to them. An `ADMIN` may act on any step of any case.
-- Every action writes one `application_history` row: `STEP_APPROVED`, `APPROVED_FOR_ISSUANCE`, `REJECTED` or `REVERTED`. Assignment writes `ASSIGNED`, `REASSIGNED` or `UNASSIGNED` (when an officer is suspended).
+- Every action writes one `application_history` row: `STEP_APPROVED`, `APPROVED_FOR_PAYMENT`, `APPROVED_FOR_ISSUANCE`, `REJECTED` or `REVERTED`. Assignment writes `ASSIGNED`, `REASSIGNED` or `UNASSIGNED` (when an officer is suspended).
 - The rules are in `src/modules/applications/workflow.js` (tested in `tests/workflow.test.js`).
 
 ---
