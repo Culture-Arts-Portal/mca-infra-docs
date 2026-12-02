@@ -1,0 +1,1964 @@
+{
+  "info": {
+    "_postman_id": "4689301a-974a-5d3f-9420-6dd9c20167ec",
+    "name": "MCA portal: core (auth, applications, back office, admin)",
+    "description": "API tests for the Ministry of Culture and Arts portal (student learning project).\n\nOwner: Person 5 (QA lead). Documents, payments, certificates and verify live in their own collection file (Person 6), so two people never edit the same file.\n\nRun the folders in order (0 -> 5), or the whole collection, against a freshly seeded database. See postman/README.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0. Setup (run first)",
+      "description": "Signs in the three test users from the seed data and saves their tokens and ids in the environment. Every other folder uses them. Run this folder (or the whole collection) first.",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"answer has { success, data, message }\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b).to.have.keys(\"success\", \"data\", \"message\");",
+                  "});",
+                  "pm.test(\"backend says ok\", () => pm.expect(pm.response.json().data.status).to.eql(\"ok\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sign in: citizen",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"citizen@mca.test\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"answer has { success, data, message }\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b).to.have.keys(\"success\", \"data\", \"message\");",
+                  "});",
+                  "pm.test(\"signed in as CITIZEN\", () => pm.expect(pm.response.json().data.user.role).to.eql(\"CITIZEN\"));",
+                  "const d = pm.response.json().data;",
+                  "pm.environment.set(\"citizenToken\", d.token);",
+                  "pm.environment.set(\"citizenId\", d.user.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sign in: case officer (staff door)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/staff/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "staff",
+                "login"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"officer@mca.test\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"answer has { success, data, message }\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b).to.have.keys(\"success\", \"data\", \"message\");",
+                  "});",
+                  "pm.test(\"signed in as OFFICER\", () => pm.expect(pm.response.json().data.user.role).to.eql(\"OFFICER\"));",
+                  "const d = pm.response.json().data;",
+                  "pm.environment.set(\"officerToken\", d.token);",
+                  "pm.environment.set(\"officerId\", d.user.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sign in: administrator (staff door)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/staff/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "staff",
+                "login"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@mca.test\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"answer has { success, data, message }\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b).to.have.keys(\"success\", \"data\", \"message\");",
+                  "});",
+                  "pm.test(\"signed in as ADMIN\", () => pm.expect(pm.response.json().data.user.role).to.eql(\"ADMIN\"));",
+                  "const d = pm.response.json().data;",
+                  "pm.environment.set(\"adminToken\", d.token);",
+                  "pm.environment.set(\"adminId\", d.user.id);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Auth",
+      "description": "Person 2's endpoints, plus the separate staff door (Person 5).",
+      "item": [
+        {
+          "name": "Who am I (citizen)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{citizenToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "me"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"answer has { success, data, message }\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b).to.have.keys(\"success\", \"data\", \"message\");",
+                  "});",
+                  "pm.test(\"no password hash leaves the server\", () => pm.expect(pm.response.json().data.user).to.not.have.property(\"passwordHash\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Who am I without a token -> 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "me"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.match(/Please log in/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wrong password -> 401 (same message as an unknown email)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"citizen@mca.test\",\n  \"password\": \"WrongPass123!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.match(/Email or password is incorrect/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Staff at the citizen door -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"officer@mca.test\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.match(/staff portal/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Citizen at the staff door -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/staff/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "staff",
+                "login"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"citizen@mca.test\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.match(/ministry staff only/));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Services",
+      "description": "Public service catalogue (Person 3).",
+      "item": [
+        {
+          "name": "List published services",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/services",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "services"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"answer has { success, data, message }\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b).to.have.keys(\"success\", \"data\", \"message\");",
+                  "});",
+                  "pm.test(\"event permit is published\", () => pm.expect(pm.response.json().data.map(s => s.slug)).to.include(\"event-permit\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "One service with its form",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/services/event-permit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "services",
+                "event-permit"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"has a form and approval steps\", () => { const d = pm.response.json().data; pm.expect(d.formSchema.steps).to.be.an(\"array\").that.is.not.empty; pm.expect(d.workflowSteps).to.be.an(\"array\").that.is.not.empty; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown service -> 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/services/no-such-service",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "services",
+                "no-such-service"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.match(/Service not found/));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Citizen applies",
+      "description": "Upload files, submit, and follow the case (Persons 3, 4 and 6).",
+      "item": [
+        {
+          "name": "Upload: venuePermission",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{citizenToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "documents"
+              ]
+            },
+            "description": "Uploads postman/files/sample.pdf for one file question. Newman finds the file when you run it from the mca-infra-docs folder; in the Postman app, pick the file in the Body tab once if it says it's missing.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "serviceSlug",
+                  "value": "event-permit",
+                  "type": "text"
+                },
+                {
+                  "key": "fieldName",
+                  "value": "venuePermission",
+                  "type": "text"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "postman/files/sample.pdf"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.environment.set(\"venueDocId\", pm.response.json().data.documents[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upload: policeNotification",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{citizenToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "documents"
+              ]
+            },
+            "description": "Uploads postman/files/sample.pdf for one file question. Newman finds the file when you run it from the mca-infra-docs folder; in the Postman app, pick the file in the Body tab once if it says it's missing.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "serviceSlug",
+                  "value": "event-permit",
+                  "type": "text"
+                },
+                {
+                  "key": "fieldName",
+                  "value": "policeNotification",
+                  "type": "text"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "postman/files/sample.pdf"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.environment.set(\"policeDocId\", pm.response.json().data.documents[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Submit an event permit",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{citizenToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications"
+              ]
+            },
+            "description": "A complete event permit with the two required files uploaded above. The fee is K1,500 (500 to 1,999 people).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceSlug\": \"event-permit\",\n  \"formData\": {\n    \"applyingAs\": \"individual\",\n    \"contactName\": \"Mwila Banda\",\n    \"contactPhone\": \"0971234567\",\n    \"eventName\": \"Postman Test Festival\",\n    \"eventType\": \"festival\",\n    \"startDate\": \"{{eventDate}}\",\n    \"endDate\": \"{{eventDate}}\",\n    \"startTime\": \"14:00\",\n    \"endTime\": \"22:00\",\n    \"venueName\": \"Lusaka Showgrounds\",\n    \"venueType\": \"outdoor\",\n    \"province\": \"lusaka\",\n    \"district\": \"Lusaka\",\n    \"venueAddress\": \"Great East Road\",\n    \"expectedAttendance\": \"500-2000\",\n    \"ticketed\": \"no\",\n    \"performers\": \"Eight local bands.\",\n    \"foreignPerformers\": \"no\",\n    \"securityCompany\": \"Safeguard Zambia\",\n    \"securityStaffCount\": 40,\n    \"medicalProvider\": \"Lusaka Ambulance Services\",\n    \"venuePermission\": [\n      {{venueDocId}}\n    ],\n    \"policeNotification\": [\n      {{policeDocId}}\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The form refuses past dates, so the event is always 30 days from today.",
+                  "const d = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);",
+                  "pm.variables.set(\"eventDate\", d);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"answer has { success, data, message }\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b).to.have.keys(\"success\", \"data\", \"message\");",
+                  "});",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"new case waits unassigned as SUBMITTED (D6)\", () => pm.expect(d.status).to.eql(\"SUBMITTED\"));",
+                  "pm.test(\"reference number MCA-YYYY-NNNNN\", () => pm.expect(d.referenceNo).to.match(/^MCA-\\d{4}-\\d{5,}$/));",
+                  "pm.test(\"fee from the attendance band\", () => pm.expect(Number(d.fee)).to.eql(1500));",
+                  "pm.environment.set(\"applicationId\", d.id);",
+                  "pm.environment.set(\"referenceNo\", d.referenceNo);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Submit with a required file missing -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{citizenToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceSlug\": \"event-permit\",\n  \"formData\": {\n    \"applyingAs\": \"individual\",\n    \"contactName\": \"Mwila Banda\",\n    \"contactPhone\": \"0971234567\",\n    \"eventName\": \"Postman Test Festival\",\n    \"eventType\": \"festival\",\n    \"startDate\": \"{{eventDate}}\",\n    \"endDate\": \"{{eventDate}}\",\n    \"startTime\": \"14:00\",\n    \"endTime\": \"22:00\",\n    \"venueName\": \"Lusaka Showgrounds\",\n    \"venueType\": \"outdoor\",\n    \"province\": \"lusaka\",\n    \"district\": \"Lusaka\",\n    \"venueAddress\": \"Great East Road\",\n    \"expectedAttendance\": \"500-2000\",\n    \"ticketed\": \"no\",\n    \"performers\": \"Eight local bands.\",\n    \"foreignPerformers\": \"no\",\n    \"securityCompany\": \"Safeguard Zambia\",\n    \"securityStaffCount\": 40,\n    \"medicalProvider\": \"Lusaka Ambulance Services\",\n    \"venuePermission\": []\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The form refuses past dates, so the event is always 30 days from today.",
+                  "const d = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);",
+                  "pm.variables.set(\"eventDate\", d);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.match(/required/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My applications",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{citizenToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/mine",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "mine"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"the new case is listed\", () => pm.expect(pm.response.json().data.map(a => a.referenceNo)).to.include(pm.environment.get(\"referenceNo\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My case in detail (files attached)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{citizenToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{referenceNo}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "{{referenceNo}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"both uploaded files are attached to the case\", () => pm.expect(pm.response.json().data.documents).to.have.length(2));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Staff can't use My applications -> 403",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{officerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/mine",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "mine"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Back office: assign and decide",
+      "description": "Person 5. Everyone on the staff sees every case; only the case officer an administrator assigned can act (D6, changed 2 Dec). Run after folder 3.",
+      "item": [
+        {
+          "name": "Officer sees the new case, but can't act yet",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{officerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/queue",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "queue"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const row = pm.response.json().data.find(a => a.referenceNo === pm.environment.get(\"referenceNo\"));",
+                  "pm.test(\"the case is in the officer's list\", () => pm.expect(row).to.exist);",
+                  "pm.test(\"not assigned, so canAct is false\", () => { pm.expect(row.assignedOfficer).to.eql(null); pm.expect(row.canAct).to.eql(false); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Officer decides before assignment -> 403",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{officerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "{{applicationId}}",
+                "status"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"APPROVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.match(/isn.t assigned yet/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Officer can't assign -> 403",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{officerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/assign",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "{{applicationId}}",
+                "assign"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"officerId\": {{officerId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.match(/Only administrators assign cases/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin assigns it to the case officer",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/assign",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "{{applicationId}}",
+                "assign"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"officerId\": {{officerId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"moves to UNDER_REVIEW\", () => pm.expect(d.status).to.eql(\"UNDER_REVIEW\"));",
+                  "pm.test(\"officer recorded\", () => pm.expect(d.assignedOfficer.id).to.eql(Number(pm.environment.get(\"officerId\"))));",
+                  "pm.test(\"history says ASSIGNED\", () => pm.expect(d.history[d.history.length - 1].action).to.eql(\"ASSIGNED\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Officer can act now",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{officerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/queue",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "queue"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const row = pm.response.json().data.find(a => a.referenceNo === pm.environment.get(\"referenceNo\"));",
+                  "pm.test(\"canAct is true\", () => pm.expect(row.canAct).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Return without a comment -> 400",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{officerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "{{applicationId}}",
+                "status"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"RETURN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.match(/comment is required/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Officer approves step 1 (sends to the administrator)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{officerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "{{applicationId}}",
+                "status"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"APPROVE\",\n  \"comment\": \"Venue and security plan checked.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"now at step 2, the admin step\", () => { pm.expect(d.status).to.eql(\"UNDER_REVIEW\"); pm.expect(d.currentStep).to.eql(2); pm.expect(d.step.roleRequired).to.eql(\"ADMIN\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Officer tries the admin step -> 403",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{officerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "{{applicationId}}",
+                "status"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"APPROVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.match(/Only an admin/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin gives final approval (fee -> payment)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "{{applicationId}}",
+                "status"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"APPROVE\",\n  \"comment\": \"Approved.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"a case with a fee goes to APPROVED_FOR_PAYMENT (D8)\", () => pm.expect(pm.response.json().data.status).to.eql(\"APPROVED_FOR_PAYMENT\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "History of the case",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "{{applicationId}}",
+                "history"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"every step is recorded\", () => pm.expect(pm.response.json().data.map(h => h.action)).to.include.members([\"SUBMITTED\", \"ASSIGNED\", \"STEP_APPROVED\", \"APPROVED_FOR_PAYMENT\"]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Assign a finished case -> 409",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/assign",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "{{applicationId}}",
+                "assign"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"officerId\": {{officerId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.match(/Only open cases/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown status filter -> 400",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/queue?status=FINISHED",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "queue?status=FINISHED"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.match(/Unknown status/));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Admin: staff, services, statistics",
+      "description": "Person 5. Only administrators create case officers and administrators, and can suspend them.",
+      "item": [
+        {
+          "name": "Statistics",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "stats"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"counts for all 10 statuses\", () => pm.expect(Object.keys(pm.response.json().data.byStatus)).to.have.length(10));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Statistics as an officer -> 403",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{officerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "stats"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Staff list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/staff",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "staff"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"no citizens in the staff list\", () => pm.expect(pm.response.json().data.every(u => u.role !== \"CITIZEN\")).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create a case officer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/staff",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "staff"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Test Officer\",\n  \"email\": \"postman.officer.{{$timestamp}}@mca.test\",\n  \"phone\": \"0977123456\",\n  \"role\": \"OFFICER\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"created as OFFICER, active\", () => { pm.expect(d.role).to.eql(\"OFFICER\"); pm.expect(d.suspendedAt).to.eql(null); });",
+                  "pm.environment.set(\"newStaffId\", d.id);",
+                  "pm.environment.set(\"newStaffEmail\", d.email);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "The new officer can sign in",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/staff/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "staff",
+                "login"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{newStaffEmail}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Suspend the new officer",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/staff/{{newStaffId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "staff",
+                "{{newStaffId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"suspended\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"suspendedAt is set\", () => pm.expect(pm.response.json().data.suspendedAt).to.not.eql(null));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Suspended officer can't sign in -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/staff/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "staff",
+                "login"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{newStaffEmail}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.match(/suspended/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Restore access",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/staff/{{newStaffId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "staff",
+                "{{newStaffId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"suspended\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"active again\", () => pm.expect(pm.response.json().data.suspendedAt).to.eql(null));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Suspend yourself -> 400",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/staff/{{adminId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "staff",
+                "{{adminId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"suspended\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.match(/your own account/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Officer creates staff -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{officerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/staff",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "staff"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Not Allowed\",\n  \"email\": \"nope@mca.test\",\n  \"role\": \"ADMIN\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"error shape: success false, data null\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.success).to.eql(false);",
+                  "  pm.expect(b.data).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "All services (published or not)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/services",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "services"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"at least the 3 seeded services\", () => pm.expect(pm.response.json().data.length).to.be.at.least(3));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
