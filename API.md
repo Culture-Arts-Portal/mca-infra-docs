@@ -83,7 +83,7 @@ Every response uses the same shape.
 | POST | `/documents` | Citizen | Person 6 | Built |
 | GET | `/documents/:id` | Owner, assigned officer, Admin | Person 6 | Built |
 | DELETE | `/documents/:id` | Owner | Person 6 | Built |
-| GET | `/applications/:referenceNo/documents` | Owner, assigned officer, Admin | Person 6 | Draft |
+| GET | `/applications/:referenceNo/documents` | Owner, assigned officer, Admin | Person 6 | Agreed (code in the documents-list PR) |
 | POST | `/payments/:id/mock-pay` | Owner (citizen) | Person 6 | Built |
 | PATCH | `/payments/:id/verify` | Assigned officer, Admin | Person 6 | Built |
 | GET | `/certificates/:id/pdf` | Owner, assigned officer, Admin | Person 6 | Built |
@@ -675,9 +675,9 @@ notices, letters, invoice, receipt, GS3). Each is downloaded with `GET /document
   "success": true,
   "data": {
     "documents": [
-      { "id": 41, "kind": "UPLOAD", "fieldName": "venuePermission", "originalName": "venue-letter.pdf", "mimeType": "application/pdf", "sizeBytes": 248331, "createdAt": "2026-12-01T09:30:00.000Z" },
-      { "id": 52, "kind": "GS1", "fieldName": null, "originalName": "GS1-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 91210, "createdAt": "2026-12-01T09:40:00.000Z" },
-      { "id": 53, "kind": "GS2", "fieldName": null, "originalName": "GS2-submission-received-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 60433, "createdAt": "2026-12-01T09:40:01.000Z" }
+      { "id": 41, "kind": "UPLOAD", "fieldName": "venuePermission", "originalName": "venue-letter.pdf", "mimeType": "application/pdf", "sizeBytes": 248331, "uploadedAt": "2026-12-01T09:30:00.000Z" },
+      { "id": 52, "kind": "GS1", "fieldName": null, "originalName": "GS1-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 91210, "uploadedAt": "2026-12-01T09:40:00.000Z" },
+      { "id": 53, "kind": "GS2", "fieldName": null, "originalName": "GS2-submission-received-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 60433, "uploadedAt": "2026-12-01T09:40:01.000Z" }
     ]
   },
   "message": "Documents retrieved"
@@ -685,6 +685,8 @@ notices, letters, invoice, receipt, GS3). Each is downloaded with `GET /document
 ```
 
 **Errors:** 401, 403 `Only the assigned case officer can see these documents`, 404 `Application not found` (also for a citizen asking about someone else's application).
+
+Oldest first. Only documents already part of the application (uploads not yet submitted aren't listed). Never returns the stored file path (A5).
 
 ---
 
