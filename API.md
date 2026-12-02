@@ -74,21 +74,22 @@ Every response uses the same shape.
 | GET | `/applications/:referenceNo` | Owner, Officer, Admin | Person 5 | Draft |
 | GET | `/applications/:id/history` | Owner, Officer, Admin | Person 5 | Draft |
 | PATCH | `/applications/:id/status` | Officer, Admin | Person 5 | Draft |
+| PATCH | `/applications/:id/assign` | Admin | Person 5 | Draft |
 | GET | `/admin/stats` | Admin | Person 5 | Draft |
 | GET | `/admin/services` | Admin | Person 5 | Draft |
 | GET | `/admin/services/:id` | Admin | Person 5 | Draft |
 | GET | `/admin/staff` | Admin | Person 5 | Draft |
 | POST | `/admin/staff` | Admin | Person 5 | Draft |
 | PATCH | `/admin/staff/:id` | Admin | Person 5 | Draft |
-| POST | `/documents` | Citizen | Person 6 | Draft |
-| GET | `/documents/:id` | Owner, assigned officer, Admin | Person 6 | Draft |
-| DELETE | `/documents/:id` | Owner | Person 6 | Draft |
-| GET | `/applications/:referenceNo/documents` | Owner, assigned officer, Admin | Person 6 | Draft |
-| POST | `/payments/:id/mock-pay` | Owner (citizen) | Person 6 | Draft |
-| PATCH | `/payments/:id/verify` | Assigned officer, Admin | Person 6 | Draft |
-| GET | `/certificates/:id/pdf` | Owner, assigned officer, Admin | Person 6 | Draft |
-| PATCH | `/certificates/:id/revoke` | Admin | Person 6 | Draft |
-| GET | `/verify/:code` | Public | Person 6 | Draft |
+| POST | `/documents` | Citizen | Person 6 | Built |
+| GET | `/documents/:id` | Owner, assigned officer, Admin | Person 6 | Built |
+| DELETE | `/documents/:id` | Owner | Person 6 | Built |
+| GET | `/applications/:referenceNo/documents` | Owner, assigned officer, Admin | Person 6 | Agreed (code in the documents-list PR) |
+| POST | `/payments/:id/mock-pay` | Owner (citizen) | Person 6 | Built |
+| PATCH | `/payments/:id/verify` | Assigned officer, Admin | Person 6 | Built |
+| GET | `/certificates/:id/pdf` | Owner, assigned officer, Admin | Person 6 | Built |
+| PATCH | `/certificates/:id/revoke` | Admin | Person 6 | Built |
+| GET | `/verify/:code` | Public | Person 6 | Built |
 
 Status: **To do** → **Draft** (written here) → **Agreed** (team approved) → **Built**
 
@@ -142,6 +143,18 @@ Always take the caller from `req.auth`, never from the request body (a user coul
 else's id). `req.auth` comes from the token, so it can be up to 1 hour old: when you need the
 user's current details, read them from the database, as `/auth/me` does.
 
+**Rate limits.** To stop password guessing, each IP address gets a limited number of tries.
+The count is per IP address, never per email, so nobody can lock someone else out on purpose.
+
+| Endpoint | Limit |
+|---|---|
+| `POST /auth/login` | 10 failed tries per 15 minutes (successful logins don't count) |
+| `POST /auth/staff/login` | 10 failed tries per 15 minutes (successful logins don't count) |
+| `POST /auth/register` | 5 accounts per hour |
+
+Over the limit, the answer is 429 with the usual error shape and a `Retry-After` header (seconds to wait).
+The 429 comes before the password is checked and is the same whether or not the email exists.
+
 ---
 
 ### POST /auth/register
@@ -183,6 +196,7 @@ The NRC is not collected at registration: a service that needs it asks for it on
 |---|---|---|
 | 400 | `Name is required` (or the first rule broken) | A field is missing or breaks a rule |
 | 409 | `An account with this email already exists` | Email already registered |
+| 429 | `Too many accounts created. Please try again in an hour.` | More than 5 registrations from this IP address in an hour |
 
 ---
 
@@ -204,6 +218,7 @@ The NRC is not collected at registration: a service that needs it asks for it on
 | 400 | `Email and password are required` | Either is missing |
 | 401 | `Email or password is incorrect` | Wrong email **or** wrong password (same message on purpose, so nobody can find out which emails are registered) |
 | 403 | `Staff accounts sign in on the staff portal.` | The email and password are right, but it's an `OFFICER` or `ADMIN` account |
+| 429 | `Too many attempts. Please wait 15 minutes and try again.` | More than 10 failed tries from this IP address in 15 minutes |
 
 ---
 
@@ -215,6 +230,7 @@ but for **officers and admins only**. Citizens and staff sign in at separate pla
 | Status | Message | When |
 |---|---|---|
 | 403 | `This sign-in is for ministry staff only. Citizens log in on the main site.` | The email and password are right, but it's a `CITIZEN` account |
+| 429 | `Too many attempts. Please wait 15 minutes and try again.` | More than 10 failed tries from this IP address in 15 minutes |
 
 Both doors check the portal **after** the password, so a wrong password always gets the same 401 and never reveals which emails exist.
 
@@ -385,6 +401,14 @@ One application with its answers and history.
 
 Built on branch `feature/back-office-api` in mca-backend, on top of Person 3's `feature/applications-submit`.
 
+### Who works on which case (D6, changed 2 Dec 2026)
+
+- A submitted case is `SUBMITTED` with **no case officer**. Nothing is assigned automatically.
+- An **administrator** assigns it to a chosen, active case officer (`PATCH /applications/:id/assign`), which moves it to `UNDER_REVIEW`. Administrators can reassign any open case.
+- **Every staff member sees every case** (queue, details, history).
+- A **case officer can only act** on cases assigned to them: those have `canAct: true` and make up their "My cases". `PATCH /status` on any other case answers `403`.
+- Administrators can act on every case, at any step.
+
 ### How an application moves through its approval steps
 
 Each service has approval steps in `workflow_steps`, e.g. the event permit: 1 Officer Review (OFFICER), 2 Permit Approval (ADMIN).
@@ -392,12 +416,13 @@ Each service has approval steps in `workflow_steps`, e.g. the event permit: 1 Of
 | Action | From | To |
 |---|---|---|
 | `APPROVE` on a step that isn't the last | `SUBMITTED` / `UNDER_REVIEW` | `UNDER_REVIEW`, `currentStep` + 1 |
-| `APPROVE` on the last step | `SUBMITTED` / `UNDER_REVIEW` | `APPROVED` |
+| `APPROVE` on the last step, with a fee (`fee_amount` > 0) | `SUBMITTED` / `UNDER_REVIEW` | `APPROVED_FOR_PAYMENT` (D8, A3: payment comes next) |
+| `APPROVE` on the last step, no fee (e.g. Arts Grant) | `SUBMITTED` / `UNDER_REVIEW` | `APPROVED_FOR_ISSUANCE` |
 | `REJECT` (comment required) | `SUBMITTED` / `UNDER_REVIEW` | `REJECTED` |
-| `RETURN` (comment required) | `SUBMITTED` / `UNDER_REVIEW` | `RETURNED` |
+| `RETURN` (comment required) | `SUBMITTED` / `UNDER_REVIEW` | `REVERTED` |
 
-- An `OFFICER` may only act on steps whose `roleRequired` is `OFFICER`. An `ADMIN` may act on any step.
-- Every action writes one `application_history` row: `STEP_APPROVED`, `APPROVED`, `REJECTED` or `RETURNED`.
+- An `OFFICER` may only act on steps whose `roleRequired` is `OFFICER`, on cases assigned to them. An `ADMIN` may act on any step of any case.
+- Every action writes one `application_history` row: `STEP_APPROVED`, `APPROVED_FOR_PAYMENT`, `APPROVED_FOR_ISSUANCE`, `REJECTED` or `REVERTED`. Assignment writes `ASSIGNED`, `REASSIGNED` or `UNASSIGNED` (when an officer is suspended).
 - The rules are in `src/modules/applications/workflow.js` (tested in `tests/workflow.test.js`).
 
 ---
@@ -407,6 +432,7 @@ Each service has approval steps in `workflow_steps`, e.g. the event permit: 1 Of
 - **Auth:** `OFFICER` or `ADMIN`
 - **Query (optional):** `status` (comma-separated, default `SUBMITTED,UNDER_REVIEW`), `service` (a slug)
 - Oldest first, at most 200.
+- Each row also has `assignedOfficerId` and `assignedOfficer` (`{ id, name }` or `null` = unassigned).
 
 **Response 200**
 ```json
@@ -423,7 +449,7 @@ Each service has approval steps in `workflow_steps`, e.g. the event permit: 1 Of
   "message": "Queue retrieved"
 }
 ```
-`canAct` is `true` when the caller's role may act on the current step.
+`canAct` is `true` when the caller's role may act on the current step **and** (for a case officer) the case is assigned to them.
 
 **Errors:** 400 `Unknown status "X"`, 401, 403 `Only ministry staff can do this`.
 
@@ -466,6 +492,30 @@ Just the `history` list from above. Same auth and 404 rule.
 | 404 | `Application not found` | |
 | 409 | `This application is APPROVED and can no longer be changed` | Not `SUBMITTED` / `UNDER_REVIEW` |
 | 409 | `Someone else just updated this application. Reload the page and check it again.` | Two staff acted at the same moment |
+
+A case officer gets `403 This case is assigned to another case officer. Only they can act on it.` or `403 This case isn’t assigned yet. An administrator assigns it to a case officer first.` for a case that isn't assigned to them.
+
+---
+
+### PATCH /applications/:id/assign
+
+Give an open case to a case officer, or move it to another one. **Administrators only.**
+
+```json
+{ "officerId": 7 }
+```
+- A `SUBMITTED` case moves to `UNDER_REVIEW`; an `UNDER_REVIEW` case keeps its status.
+- History: `ASSIGNED` ("Assigned to Mutale Phiri") or `REASSIGNED` ("Reassigned from Test Officer to Mutale Phiri"), with from/to status (D7).
+- Assigning to the officer who already has it changes nothing.
+
+**Response 200:** the updated application (same shape as `GET /applications/:referenceNo`), message `Assigned to Mutale Phiri`.
+
+| Status | Message | When |
+|---|---|---|
+| 400 | `Choose an active case officer` | `officerId` is missing, not an `OFFICER`, or suspended |
+| 403 | `Only administrators assign cases` | Caller isn't an `ADMIN` |
+| 404 | `Application not found` | |
+| 409 | `Only open cases can be assigned. This one is REJECTED.` | Not `SUBMITTED` / `UNDER_REVIEW` |
 
 ---
 
@@ -521,17 +571,28 @@ Every officer and administrator (never citizens): `id`, `name`, `email`, `phone`
 
 #### PATCH /admin/staff/:id
 
+Change a staff member's role, **suspend** their access, or restore it. Send either or both:
 ```json
 { "role": "ADMIN" }
+{ "suspended": true }
+{ "suspended": false }
 ```
 | Status | Message | When |
 |---|---|---|
-| 200 | `Role updated` | |
-| 400 | `You can’t change your own role. Ask another administrator.` | `:id` is the caller |
+| 200 | `Role updated` / `Account suspended` / `Account restored` | |
+| 400 | `You can’t change your own account. Ask another administrator.` | `:id` is the caller |
+| 400 | `Send a role or suspended` | Neither was sent |
 | 404 | `Staff member not found` | Unknown id, or the account is a citizen's |
-| 409 | `There must always be at least one administrator` | Demoting the last administrator |
+| 409 | `There must always be at least one active administrator` | Demoting or suspending the last active administrator |
 
-The new role is in the person's token from their **next sign-in** (tokens last 1 hour).
+**Suspending** (`users.suspended_at`, migration 10):
+- the person can't sign in: `POST /auth/staff/login` answers `403 This account is suspended. Contact an administrator.`;
+- an open session stops at once: every staff request and `GET /auth/me` answer `401 Please log in`;
+- their open cases (`SUBMITTED` / `UNDER_REVIEW`) go back to unassigned, each with an `UNASSIGNED` history row. The response has `unassignedCases` (how many).
+
+Role changes and suspensions apply **immediately**: staff routes read the account fresh from the database (`requireActiveAccount` middleware) instead of trusting the 1-hour token.
+
+`GET /admin/staff` rows also have `suspendedAt` (`null` = active).
 
 #### GET /admin/stats
 
@@ -545,7 +606,7 @@ Numbers for the dashboard. Admin only.
   "recentActivity": [ { "id": 40, "action": "APPROVED", "createdAt": "...", "actor": { "name": "Test Admin", "role": "ADMIN" }, "referenceNo": "MCA-2026-00001", "serviceName": "Event / Performance Permit" } ]
 }
 ```
-`overdue` = open applications older than `slaDays`.
+`overdue` = open applications older than `slaDays`. `unassigned` = open applications waiting for an administrator to assign a case officer.
 
 ## Documents, payments and certificates (Person 6)
 
@@ -560,6 +621,17 @@ Statuses are the 10 of D8: `DRAFT`, `SUBMITTED`, `UNDER_REVIEW`, `APPROVED_FOR_P
 2. In `POST /applications`, a file field's answer is the **list of those ids**, e.g. `"venuePermission": [41]`.
 3. On submit, the backend checks each id belongs to this user and this field, is not attached to
    another application, and respects the field's `maxFiles`. Then it links the documents to the application.
+   **Built (2 Dec):** `validateFormData.js` checks each file answer is a list of ids, that required file
+   questions have at least one and `maxFiles` isn't exceeded; `attachFiles.js` checks each document and links it,
+   inside the submit transaction (if anything is wrong, nothing is saved).
+
+   | Status | Message | When |
+   |---|---|---|
+   | 400 | `Copy of NRC is required` | A required file question is empty |
+   | 400 | `Copy of NRC: upload at most 1 file` | More ids than `maxFiles` |
+   | 400 | `Copy of NRC: a file wasn't found. Please upload it again.` | Unknown id, or someone else's file |
+   | 400 | `Copy of NRC: a file was uploaded for a different question` | The document's `field_name` is another question |
+   | 409 | `Copy of NRC: a file is already part of another application` | Already linked to an application |
    **Exception:** the Arts Grant may reuse documents already attached to the citizen's own artist
    registration (D9, D10). Those keep their link to the registration.
 4. When an application is `REVERTED`, the citizen uploads new files the same way and resubmits
@@ -614,8 +686,14 @@ extension. A `.pdf` that is really something else is refused.
 | 400 | `Venue permission must be a JPEG, PNG or PDF file` | Type not in `accept` |
 | 400 | `Venue permission must be 2 MB or smaller` | Bigger than `maxSizeMB` |
 | 400 | `Venue permission takes at most 1 file` | More than `maxFiles` in this upload (checked again in total on submit) |
+| 400 | `venue-letter.pdf is empty` | A file of 0 bytes |
+| 400 | `Each file must be 2 MB or smaller` | Over the 2 MB cap for any upload (checked while reading, before the field rules) |
+| 400 | `Send at most 10 files at once` | More than 10 files in one request |
+| 400 | `Send the files in a form field called "files"` | Files sent under another form field name |
+| 400 | `Send the upload as multipart/form-data` | Not a multipart request |
 | 401 | `Please log in` | No or bad token |
 | 403 | `Only citizens can upload application files` | Officer or admin token |
+| 409 | `You have 30 files not yet part of an application (the limit is 30). Remove some, or submit your application first.` | Too many uploads waiting (G2); they are deleted after 7 days if never attached (D10) |
 | 404 | `Service not found` | Unknown or unpublished slug |
 
 ---
@@ -625,8 +703,11 @@ extension. A `.pdf` that is really something else is refused.
 Downloads one file: an upload, or a generated document (GS1, GS2, GS3, letter).
 
 - **Auth:** Logged in. Allowed (A5): the owner, the application's **assigned case officer** (`assigned_officer_id`, D6) and admins.
-- **Response 200:** the file itself (not JSON), with `Content-Type` from the stored `mimeType` and
-  `Content-Disposition: attachment; filename="<originalName>"`.
+- **Response 200:** the file itself (not JSON), with these headers:
+  - `Content-Type`: the stored `mimeType`
+  - `Content-Disposition: attachment; filename="<originalName>"; filename*=UTF-8''<encoded name>` (downloads, never opens inside the site)
+  - `X-Content-Type-Options: nosniff` (the browser must not guess another type)
+  - `Cache-Control: private, no-store` (personal documents are never cached)
 
 **Errors** (JSON, as usual)
 
@@ -634,7 +715,7 @@ Downloads one file: an upload, or a generated document (GS1, GS2, GS3, letter).
 |---|---|---|
 | 401 | `Please log in` | No or bad token |
 | 403 | `Only the assigned case officer can open this file` | An officer who isn't assigned to the application |
-| 404 | `Document not found` | Unknown id, **or** a citizen asking for someone else's file |
+| 404 | `Document not found` | Unknown id, **or** a citizen asking for someone else's file, **or** the file is missing on the server |
 
 A citizen gets 404 rather than 403 for another person's file, so ids can't be used to find out which documents exist.
 
@@ -666,9 +747,9 @@ notices, letters, invoice, receipt, GS3). Each is downloaded with `GET /document
   "success": true,
   "data": {
     "documents": [
-      { "id": 41, "kind": "UPLOAD", "fieldName": "venuePermission", "originalName": "venue-letter.pdf", "mimeType": "application/pdf", "sizeBytes": 248331, "createdAt": "2026-12-01T09:30:00.000Z" },
-      { "id": 52, "kind": "GS1", "fieldName": null, "originalName": "GS1-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 91210, "createdAt": "2026-12-01T09:40:00.000Z" },
-      { "id": 53, "kind": "GS2", "fieldName": null, "originalName": "GS2-submission-received-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 60433, "createdAt": "2026-12-01T09:40:01.000Z" }
+      { "id": 41, "kind": "UPLOAD", "fieldName": "venuePermission", "originalName": "venue-letter.pdf", "mimeType": "application/pdf", "sizeBytes": 248331, "uploadedAt": "2026-12-01T09:30:00.000Z" },
+      { "id": 52, "kind": "GS1", "fieldName": null, "originalName": "GS1-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 91210, "uploadedAt": "2026-12-01T09:40:00.000Z" },
+      { "id": 53, "kind": "GS2", "fieldName": null, "originalName": "GS2-submission-received-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 60433, "uploadedAt": "2026-12-01T09:40:01.000Z" }
     ]
   },
   "message": "Documents retrieved"
@@ -676,6 +757,8 @@ notices, letters, invoice, receipt, GS3). Each is downloaded with `GET /document
 ```
 
 **Errors:** 401, 403 `Only the assigned case officer can see these documents`, 404 `Application not found` (also for a citizen asking about someone else's application).
+
+Oldest first. Only documents already part of the application (uploads not yet submitted aren't listed). Never returns the stored file path (A5).
 
 ---
 
@@ -697,7 +780,8 @@ The payment's `id` comes back in `GET /applications/:referenceNo` under `payment
 #### POST /payments/:id/mock-pay
 
 Pays an invoice with the mock provider (no real money). For development and demos only:
-switched off when `NODE_ENV=production` (it then answers 404).
+**opt-in**: it only works when the backend has `ENABLE_MOCK_PAYMENTS=true`, and never when
+`NODE_ENV=production`. Otherwise it answers 404, as if it didn't exist (security check G1).
 
 - **Auth:** Logged in, role `CITIZEN`, owner of the payment's application
 - **Rule:** the application must be `PENDING_PAYMENT` and the payment `PENDING`
@@ -785,10 +869,10 @@ Revokes a certificate, e.g. a permit issued by mistake. It can't be undone; a ne
 |---|---|---|
 | `reason` | Yes | 1 to 1000 characters. Shown on the verify page as "Revoked", not the reason itself |
 
-**Response 200:** the certificate with `status: "REVOKED"`, `revokedAt` and `revokeReason`. The
-revocation is also written to the application's history.
+**Response 200:** `{ id, certificateNo, status: "REVOKED", revokedAt, revokeReason }`, message `Certificate revoked`.
+The revocation is also written to the application's history (`action: "CERTIFICATE_REVOKED"`, with the reason as comment).
 
-**Errors:** 400 `A reason is required to revoke a certificate`, 401, 403 `Only an admin can revoke a certificate`, 404 `Certificate not found`, 409 `This certificate is already revoked`.
+**Errors:** 400 `A reason is required to revoke a certificate`, 400 `Keep the reason to 1000 characters or fewer`, 401, 403 `Only an admin can revoke a certificate`, 404 `Certificate not found`, 409 `This certificate is already revoked`.
 
 ---
 
@@ -797,7 +881,9 @@ revocation is also written to the application's history.
 Public check that a certificate is genuine (what the QR code opens). Shows as little personal data as possible.
 
 - **Auth:** None
-- **Limits:** rate-limited per IP, so codes can't be guessed by trying many (429 `Too many checks, try again later`)
+- **Limits:** 30 checks a minute per address, so codes can't be guessed by trying many (429 `Too many checks, try again later`)
+- **Code:** 16 to 32 URL-safe characters (the GS3 uses 22). Anything else gets the same 404 without reaching the database
+- **Header:** `Cache-Control: no-store`, so a revocation shows at once
 
 **Response 200**
 ```json
@@ -826,11 +912,23 @@ Public check that a certificate is genuine (what the QR code opens). Shows as li
 - **Fingerprint check:** the server hashes the stored GS3 PDF again and compares it with the `sha256`
   saved when it was signed (A1). `fingerprintMatches: false` means the stored file changed after
   signing. Anyone can also hash their own copy and compare it with `sha256`.
+- `signature` is `null` while a certificate has no signature row yet.
 - Never returns an NRC, email, phone, bank details or form answers.
 
 **Response 404:** `No certificate matches this code`.
 
 ---
+
+### Settings (Person 6, in the backend `.env`)
+
+| Setting | Example | Used for |
+|---|---|---|
+| `UPLOAD_DIR` | `./storage` | Where uploaded and generated files are saved (kept out of Git) |
+| `SMTP_HOST`, `SMTP_PORT` | `localhost`, `1025` | Where emails go (Mailpit in development) |
+| `MAIL_FROM` | `Ministry of Culture and Arts (SPECIMEN) <no-reply@mca.test>` | The sender of every email |
+| `PUBLIC_VERIFY_URL` | `http://localhost:5000/api/verify` | The address in the GS3 QR code; for a phone demo, the PC's network address |
+| `ENABLE_MOCK_PAYMENTS` | `true` | Turns on mock payments for development and demos; off unless exactly `true`, always off in production. Never set it on a real server |
+| `MINISTRY_STATION` | `Head Office, Lusaka` | The station in the signature block: "Location: Ministry of Culture and Arts, <station>" |
 
 ### Generated documents (no endpoint)
 
@@ -899,7 +997,7 @@ The `SUBMITTED` email goes out with the GS2 "Submission received". Emails go to 
 
 ### Open questions (for the DB session)
 - **Decided 26 Nov: kwacha everywhere.** 
-- **File fields:** the upload endpoint comes later. Until then, should file fields be skipped by validation?
+- **File fields:** decided. Uploads exist (`POST /documents`), so file answers are checked and the files attached on submit (see "How a file gets onto an application").
 - **Person 6: certificates.** Number format `CRT-YYYY-NNNNN` (A2), separate from the application's `MCA-` reference. Validity per service as in A8, to be confirmed by Person 1.
 - **Person 6: GS2 for REVERTED and REJECTED.** Suggested in the brief; add them?
 - **Person 6 with the team lead:** each service's validity period and standard conditions for the GS3 and letter.
