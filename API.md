@@ -80,15 +80,15 @@ Every response uses the same shape.
 | GET | `/admin/staff` | Admin | Person 5 | Draft |
 | POST | `/admin/staff` | Admin | Person 5 | Draft |
 | PATCH | `/admin/staff/:id` | Admin | Person 5 | Draft |
-| POST | `/documents` | Citizen | Person 6 | Draft |
-| GET | `/documents/:id` | Owner, assigned officer, Admin | Person 6 | Draft |
-| DELETE | `/documents/:id` | Owner | Person 6 | Draft |
+| POST | `/documents` | Citizen | Person 6 | Built |
+| GET | `/documents/:id` | Owner, assigned officer, Admin | Person 6 | Built |
+| DELETE | `/documents/:id` | Owner | Person 6 | Built |
 | GET | `/applications/:referenceNo/documents` | Owner, assigned officer, Admin | Person 6 | Draft |
-| POST | `/payments/:id/mock-pay` | Owner (citizen) | Person 6 | Draft |
-| PATCH | `/payments/:id/verify` | Assigned officer, Admin | Person 6 | Draft |
-| GET | `/certificates/:id/pdf` | Owner, assigned officer, Admin | Person 6 | Draft |
-| PATCH | `/certificates/:id/revoke` | Admin | Person 6 | Draft |
-| GET | `/verify/:code` | Public | Person 6 | Draft |
+| POST | `/payments/:id/mock-pay` | Owner (citizen) | Person 6 | Agreed (code in PR #53) |
+| PATCH | `/payments/:id/verify` | Assigned officer, Admin | Person 6 | Agreed (code in PR #53) |
+| GET | `/certificates/:id/pdf` | Owner, assigned officer, Admin | Person 6 | Agreed (code in PR #56) |
+| PATCH | `/certificates/:id/revoke` | Admin | Person 6 | Agreed (code in PR #56) |
+| GET | `/verify/:code` | Public | Person 6 | Agreed (code in PR #56) |
 
 Status: **To do** → **Draft** (written here) → **Agreed** (team approved) → **Built**
 
@@ -614,6 +614,11 @@ extension. A `.pdf` that is really something else is refused.
 | 400 | `Venue permission must be a JPEG, PNG or PDF file` | Type not in `accept` |
 | 400 | `Venue permission must be 2 MB or smaller` | Bigger than `maxSizeMB` |
 | 400 | `Venue permission takes at most 1 file` | More than `maxFiles` in this upload (checked again in total on submit) |
+| 400 | `venue-letter.pdf is empty` | A file of 0 bytes |
+| 400 | `Each file must be 2 MB or smaller` | Over the 2 MB cap for any upload (checked while reading, before the field rules) |
+| 400 | `Send at most 10 files at once` | More than 10 files in one request |
+| 400 | `Send the files in a form field called "files"` | Files sent under another form field name |
+| 400 | `Send the upload as multipart/form-data` | Not a multipart request |
 | 401 | `Please log in` | No or bad token |
 | 403 | `Only citizens can upload application files` | Officer or admin token |
 | 404 | `Service not found` | Unknown or unpublished slug |
@@ -625,8 +630,11 @@ extension. A `.pdf` that is really something else is refused.
 Downloads one file: an upload, or a generated document (GS1, GS2, GS3, letter).
 
 - **Auth:** Logged in. Allowed (A5): the owner, the application's **assigned case officer** (`assigned_officer_id`, D6) and admins.
-- **Response 200:** the file itself (not JSON), with `Content-Type` from the stored `mimeType` and
-  `Content-Disposition: attachment; filename="<originalName>"`.
+- **Response 200:** the file itself (not JSON), with these headers:
+  - `Content-Type`: the stored `mimeType`
+  - `Content-Disposition: attachment; filename="<originalName>"; filename*=UTF-8''<encoded name>` (downloads, never opens inside the site)
+  - `X-Content-Type-Options: nosniff` (the browser must not guess another type)
+  - `Cache-Control: private, no-store` (personal documents are never cached)
 
 **Errors** (JSON, as usual)
 
@@ -634,7 +642,7 @@ Downloads one file: an upload, or a generated document (GS1, GS2, GS3, letter).
 |---|---|---|
 | 401 | `Please log in` | No or bad token |
 | 403 | `Only the assigned case officer can open this file` | An officer who isn't assigned to the application |
-| 404 | `Document not found` | Unknown id, **or** a citizen asking for someone else's file |
+| 404 | `Document not found` | Unknown id, **or** a citizen asking for someone else's file, **or** the file is missing on the server |
 
 A citizen gets 404 rather than 403 for another person's file, so ids can't be used to find out which documents exist.
 
@@ -785,10 +793,10 @@ Revokes a certificate, e.g. a permit issued by mistake. It can't be undone; a ne
 |---|---|---|
 | `reason` | Yes | 1 to 1000 characters. Shown on the verify page as "Revoked", not the reason itself |
 
-**Response 200:** the certificate with `status: "REVOKED"`, `revokedAt` and `revokeReason`. The
-revocation is also written to the application's history.
+**Response 200:** `{ id, certificateNo, status: "REVOKED", revokedAt, revokeReason }`, message `Certificate revoked`.
+The revocation is also written to the application's history (`action: "CERTIFICATE_REVOKED"`, with the reason as comment).
 
-**Errors:** 400 `A reason is required to revoke a certificate`, 401, 403 `Only an admin can revoke a certificate`, 404 `Certificate not found`, 409 `This certificate is already revoked`.
+**Errors:** 400 `A reason is required to revoke a certificate`, 400 `Keep the reason to 1000 characters or fewer`, 401, 403 `Only an admin can revoke a certificate`, 404 `Certificate not found`, 409 `This certificate is already revoked`.
 
 ---
 
@@ -797,7 +805,9 @@ revocation is also written to the application's history.
 Public check that a certificate is genuine (what the QR code opens). Shows as little personal data as possible.
 
 - **Auth:** None
-- **Limits:** rate-limited per IP, so codes can't be guessed by trying many (429 `Too many checks, try again later`)
+- **Limits:** 30 checks a minute per address, so codes can't be guessed by trying many (429 `Too many checks, try again later`)
+- **Code:** 16 to 32 URL-safe characters (the GS3 uses 22). Anything else gets the same 404 without reaching the database
+- **Header:** `Cache-Control: no-store`, so a revocation shows at once
 
 **Response 200**
 ```json
@@ -826,11 +836,21 @@ Public check that a certificate is genuine (what the QR code opens). Shows as li
 - **Fingerprint check:** the server hashes the stored GS3 PDF again and compares it with the `sha256`
   saved when it was signed (A1). `fingerprintMatches: false` means the stored file changed after
   signing. Anyone can also hash their own copy and compare it with `sha256`.
+- `signature` is `null` while a certificate has no signature row yet.
 - Never returns an NRC, email, phone, bank details or form answers.
 
 **Response 404:** `No certificate matches this code`.
 
 ---
+
+### Settings (Person 6, in the backend `.env`)
+
+| Setting | Example | Used for |
+|---|---|---|
+| `UPLOAD_DIR` | `./storage` | Where uploaded and generated files are saved (kept out of Git) |
+| `SMTP_HOST`, `SMTP_PORT` | `localhost`, `1025` | Where emails go (Mailpit in development) |
+| `MAIL_FROM` | `Ministry of Culture and Arts (SPECIMEN) <no-reply@mca.test>` | The sender of every email |
+| `PUBLIC_VERIFY_URL` | `http://localhost:5000/api/verify` | The address in the GS3 QR code; for a phone demo, the PC's network address |
 
 ### Generated documents (no endpoint)
 
