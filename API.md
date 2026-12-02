@@ -390,8 +390,9 @@ Built on branch `feature/back-office-api` in mca-backend, on top of Person 3's `
 
 - A submitted case is `SUBMITTED` with **no case officer**. Nothing is assigned automatically.
 - An **administrator** assigns it to a chosen, active case officer (`PATCH /applications/:id/assign`), which moves it to `UNDER_REVIEW`. Administrators can reassign any open case.
-- A **case officer** only sees and acts on cases assigned to them: the queue leaves out everyone else's, and `GET /applications/:referenceNo`, `/history` and `PATCH /status` answer `404 Application not found` for them (same as a case that doesn't exist).
-- Administrators see every case and can act on any step.
+- **Every staff member sees every case** (queue, details, history).
+- A **case officer can only act** on cases assigned to them: those have `canAct: true` and make up their "My cases". `PATCH /status` on any other case answers `403`.
+- Administrators can act on every case, at any step.
 
 ### How an application moves through its approval steps
 
@@ -415,7 +416,6 @@ Each service has approval steps in `workflow_steps`, e.g. the event permit: 1 Of
 - **Auth:** `OFFICER` or `ADMIN`
 - **Query (optional):** `status` (comma-separated, default `SUBMITTED,UNDER_REVIEW`), `service` (a slug)
 - Oldest first, at most 200.
-- **Case officers get only the cases assigned to them.** Administrators get every case.
 - Each row also has `assignedOfficerId` and `assignedOfficer` (`{ id, name }` or `null` = unassigned).
 
 **Response 200**
@@ -477,7 +477,7 @@ Just the `history` list from above. Same auth and 404 rule.
 | 409 | `This application is APPROVED and can no longer be changed` | Not `SUBMITTED` / `UNDER_REVIEW` |
 | 409 | `Someone else just updated this application. Reload the page and check it again.` | Two staff acted at the same moment |
 
-A case officer gets `404 Application not found` for a case that isn't assigned to them.
+A case officer gets `403 This case is assigned to another case officer. Only they can act on it.` or `403 This case isn’t assigned yet. An administrator assigns it to a case officer first.` for a case that isn't assigned to them.
 
 ---
 
