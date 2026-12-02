@@ -20,7 +20,7 @@ The platform adds these to every service automatically, so they never appear in 
 | `steps`       | array  | The steps, in order                                  |
 | `declaration` | string | Checkbox text the applicant must tick before submitting |
 | `feeRules`    | object | Optional. Fee depends on an answer instead of the fixed `services.fee`: `{ "field": "expectedAttendance", "currency": "ZMW", "unit": "kwacha", "amounts": { "under-500": 500, ... } }`. Amounts are in **kwacha**, the same unit as `services.fee`; `null` means not confirmed by the ministry yet |
-| `requires`    | object | Optional. The applicant must already hold another approved service: `{ "service": "artist-registration", "status": "APPROVED_FOR_ISSUANCE", "message": "...", "reuseDocuments": ["nrcCopy"] }`. `reuseDocuments` attaches those files from that application, so they aren't uploaded again |
+| `requires`    | object | Optional. The applicant must already hold another approved service: `{ "service": "artist-registration", "status": "APPROVED_FOR_ISSUANCE", "message": "...", "reuseDocuments": ["nrcCopy", "nrcFront", "nrcBack"] }`. `reuseDocuments` attaches those files from that application, so they aren't uploaded again |
 
 ## A step
 
@@ -96,7 +96,9 @@ The platform adds these to every service automatically, so they never appear in 
   "genre": "Kalindula",
   "yearsActive": "4-10",
   "bio": "Kalindula musician from Chongwe, performing at weddings and festivals across Lusaka Province since 2019.",
-  "nrcCopy": [41],
+  "nrcUpload": "front-and-back",
+  "nrcFront": [41],
+  "nrcBack": [45],
   "photo": [42],
   "workSamples": [43, 44]
 }
