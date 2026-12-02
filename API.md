@@ -81,15 +81,15 @@ Every response uses the same shape.
 | GET | `/admin/staff` | Admin | Person 5 | Draft |
 | POST | `/admin/staff` | Admin | Person 5 | Draft |
 | PATCH | `/admin/staff/:id` | Admin | Person 5 | Draft |
-| POST | `/documents` | Citizen | Person 6 | Draft |
-| GET | `/documents/:id` | Owner, assigned officer, Admin | Person 6 | Draft |
-| DELETE | `/documents/:id` | Owner | Person 6 | Draft |
-| GET | `/applications/:referenceNo/documents` | Owner, assigned officer, Admin | Person 6 | Draft |
-| POST | `/payments/:id/mock-pay` | Owner (citizen) | Person 6 | Draft |
-| PATCH | `/payments/:id/verify` | Assigned officer, Admin | Person 6 | Draft |
-| GET | `/certificates/:id/pdf` | Owner, assigned officer, Admin | Person 6 | Draft |
-| PATCH | `/certificates/:id/revoke` | Admin | Person 6 | Draft |
-| GET | `/verify/:code` | Public | Person 6 | Draft |
+| POST | `/documents` | Citizen | Person 6 | Built |
+| GET | `/documents/:id` | Owner, assigned officer, Admin | Person 6 | Built |
+| DELETE | `/documents/:id` | Owner | Person 6 | Built |
+| GET | `/applications/:referenceNo/documents` | Owner, assigned officer, Admin | Person 6 | Agreed (code in the documents-list PR) |
+| POST | `/payments/:id/mock-pay` | Owner (citizen) | Person 6 | Built |
+| PATCH | `/payments/:id/verify` | Assigned officer, Admin | Person 6 | Built |
+| GET | `/certificates/:id/pdf` | Owner, assigned officer, Admin | Person 6 | Built |
+| PATCH | `/certificates/:id/revoke` | Admin | Person 6 | Built |
+| GET | `/verify/:code` | Public | Person 6 | Built |
 
 Status: **To do** → **Draft** (written here) → **Agreed** (team approved) → **Built**
 
@@ -143,6 +143,18 @@ Always take the caller from `req.auth`, never from the request body (a user coul
 else's id). `req.auth` comes from the token, so it can be up to 1 hour old: when you need the
 user's current details, read them from the database, as `/auth/me` does.
 
+**Rate limits.** To stop password guessing, each IP address gets a limited number of tries.
+The count is per IP address, never per email, so nobody can lock someone else out on purpose.
+
+| Endpoint | Limit |
+|---|---|
+| `POST /auth/login` | 10 failed tries per 15 minutes (successful logins don't count) |
+| `POST /auth/staff/login` | 10 failed tries per 15 minutes (successful logins don't count) |
+| `POST /auth/register` | 5 accounts per hour |
+
+Over the limit, the answer is 429 with the usual error shape and a `Retry-After` header (seconds to wait).
+The 429 comes before the password is checked and is the same whether or not the email exists.
+
 ---
 
 ### POST /auth/register
@@ -184,6 +196,7 @@ The NRC is not collected at registration: a service that needs it asks for it on
 |---|---|---|
 | 400 | `Name is required` (or the first rule broken) | A field is missing or breaks a rule |
 | 409 | `An account with this email already exists` | Email already registered |
+| 429 | `Too many accounts created. Please try again in an hour.` | More than 5 registrations from this IP address in an hour |
 
 ---
 
@@ -205,6 +218,7 @@ The NRC is not collected at registration: a service that needs it asks for it on
 | 400 | `Email and password are required` | Either is missing |
 | 401 | `Email or password is incorrect` | Wrong email **or** wrong password (same message on purpose, so nobody can find out which emails are registered) |
 | 403 | `Staff accounts sign in on the staff portal.` | The email and password are right, but it's an `OFFICER` or `ADMIN` account |
+| 429 | `Too many attempts. Please wait 15 minutes and try again.` | More than 10 failed tries from this IP address in 15 minutes |
 
 ---
 
@@ -216,6 +230,7 @@ but for **officers and admins only**. Citizens and staff sign in at separate pla
 | Status | Message | When |
 |---|---|---|
 | 403 | `This sign-in is for ministry staff only. Citizens log in on the main site.` | The email and password are right, but it's a `CITIZEN` account |
+| 429 | `Too many attempts. Please wait 15 minutes and try again.` | More than 10 failed tries from this IP address in 15 minutes |
 
 Both doors check the portal **after** the password, so a wrong password always gets the same 401 and never reveals which emails exist.
 
@@ -671,8 +686,14 @@ extension. A `.pdf` that is really something else is refused.
 | 400 | `Venue permission must be a JPEG, PNG or PDF file` | Type not in `accept` |
 | 400 | `Venue permission must be 2 MB or smaller` | Bigger than `maxSizeMB` |
 | 400 | `Venue permission takes at most 1 file` | More than `maxFiles` in this upload (checked again in total on submit) |
+| 400 | `venue-letter.pdf is empty` | A file of 0 bytes |
+| 400 | `Each file must be 2 MB or smaller` | Over the 2 MB cap for any upload (checked while reading, before the field rules) |
+| 400 | `Send at most 10 files at once` | More than 10 files in one request |
+| 400 | `Send the files in a form field called "files"` | Files sent under another form field name |
+| 400 | `Send the upload as multipart/form-data` | Not a multipart request |
 | 401 | `Please log in` | No or bad token |
 | 403 | `Only citizens can upload application files` | Officer or admin token |
+| 409 | `You have 30 files not yet part of an application (the limit is 30). Remove some, or submit your application first.` | Too many uploads waiting (G2); they are deleted after 7 days if never attached (D10) |
 | 404 | `Service not found` | Unknown or unpublished slug |
 
 ---
@@ -682,8 +703,11 @@ extension. A `.pdf` that is really something else is refused.
 Downloads one file: an upload, or a generated document (GS1, GS2, GS3, letter).
 
 - **Auth:** Logged in. Allowed (A5): the owner, the application's **assigned case officer** (`assigned_officer_id`, D6) and admins.
-- **Response 200:** the file itself (not JSON), with `Content-Type` from the stored `mimeType` and
-  `Content-Disposition: attachment; filename="<originalName>"`.
+- **Response 200:** the file itself (not JSON), with these headers:
+  - `Content-Type`: the stored `mimeType`
+  - `Content-Disposition: attachment; filename="<originalName>"; filename*=UTF-8''<encoded name>` (downloads, never opens inside the site)
+  - `X-Content-Type-Options: nosniff` (the browser must not guess another type)
+  - `Cache-Control: private, no-store` (personal documents are never cached)
 
 **Errors** (JSON, as usual)
 
@@ -691,7 +715,7 @@ Downloads one file: an upload, or a generated document (GS1, GS2, GS3, letter).
 |---|---|---|
 | 401 | `Please log in` | No or bad token |
 | 403 | `Only the assigned case officer can open this file` | An officer who isn't assigned to the application |
-| 404 | `Document not found` | Unknown id, **or** a citizen asking for someone else's file |
+| 404 | `Document not found` | Unknown id, **or** a citizen asking for someone else's file, **or** the file is missing on the server |
 
 A citizen gets 404 rather than 403 for another person's file, so ids can't be used to find out which documents exist.
 
@@ -723,9 +747,9 @@ notices, letters, invoice, receipt, GS3). Each is downloaded with `GET /document
   "success": true,
   "data": {
     "documents": [
-      { "id": 41, "kind": "UPLOAD", "fieldName": "venuePermission", "originalName": "venue-letter.pdf", "mimeType": "application/pdf", "sizeBytes": 248331, "createdAt": "2026-12-01T09:30:00.000Z" },
-      { "id": 52, "kind": "GS1", "fieldName": null, "originalName": "GS1-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 91210, "createdAt": "2026-12-01T09:40:00.000Z" },
-      { "id": 53, "kind": "GS2", "fieldName": null, "originalName": "GS2-submission-received-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 60433, "createdAt": "2026-12-01T09:40:01.000Z" }
+      { "id": 41, "kind": "UPLOAD", "fieldName": "venuePermission", "originalName": "venue-letter.pdf", "mimeType": "application/pdf", "sizeBytes": 248331, "uploadedAt": "2026-12-01T09:30:00.000Z" },
+      { "id": 52, "kind": "GS1", "fieldName": null, "originalName": "GS1-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 91210, "uploadedAt": "2026-12-01T09:40:00.000Z" },
+      { "id": 53, "kind": "GS2", "fieldName": null, "originalName": "GS2-submission-received-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 60433, "uploadedAt": "2026-12-01T09:40:01.000Z" }
     ]
   },
   "message": "Documents retrieved"
@@ -733,6 +757,8 @@ notices, letters, invoice, receipt, GS3). Each is downloaded with `GET /document
 ```
 
 **Errors:** 401, 403 `Only the assigned case officer can see these documents`, 404 `Application not found` (also for a citizen asking about someone else's application).
+
+Oldest first. Only documents already part of the application (uploads not yet submitted aren't listed). Never returns the stored file path (A5).
 
 ---
 
@@ -754,7 +780,8 @@ The payment's `id` comes back in `GET /applications/:referenceNo` under `payment
 #### POST /payments/:id/mock-pay
 
 Pays an invoice with the mock provider (no real money). For development and demos only:
-switched off when `NODE_ENV=production` (it then answers 404).
+**opt-in**: it only works when the backend has `ENABLE_MOCK_PAYMENTS=true`, and never when
+`NODE_ENV=production`. Otherwise it answers 404, as if it didn't exist (security check G1).
 
 - **Auth:** Logged in, role `CITIZEN`, owner of the payment's application
 - **Rule:** the application must be `PENDING_PAYMENT` and the payment `PENDING`
@@ -842,10 +869,10 @@ Revokes a certificate, e.g. a permit issued by mistake. It can't be undone; a ne
 |---|---|---|
 | `reason` | Yes | 1 to 1000 characters. Shown on the verify page as "Revoked", not the reason itself |
 
-**Response 200:** the certificate with `status: "REVOKED"`, `revokedAt` and `revokeReason`. The
-revocation is also written to the application's history.
+**Response 200:** `{ id, certificateNo, status: "REVOKED", revokedAt, revokeReason }`, message `Certificate revoked`.
+The revocation is also written to the application's history (`action: "CERTIFICATE_REVOKED"`, with the reason as comment).
 
-**Errors:** 400 `A reason is required to revoke a certificate`, 401, 403 `Only an admin can revoke a certificate`, 404 `Certificate not found`, 409 `This certificate is already revoked`.
+**Errors:** 400 `A reason is required to revoke a certificate`, 400 `Keep the reason to 1000 characters or fewer`, 401, 403 `Only an admin can revoke a certificate`, 404 `Certificate not found`, 409 `This certificate is already revoked`.
 
 ---
 
@@ -854,7 +881,9 @@ revocation is also written to the application's history.
 Public check that a certificate is genuine (what the QR code opens). Shows as little personal data as possible.
 
 - **Auth:** None
-- **Limits:** rate-limited per IP, so codes can't be guessed by trying many (429 `Too many checks, try again later`)
+- **Limits:** 30 checks a minute per address, so codes can't be guessed by trying many (429 `Too many checks, try again later`)
+- **Code:** 16 to 32 URL-safe characters (the GS3 uses 22). Anything else gets the same 404 without reaching the database
+- **Header:** `Cache-Control: no-store`, so a revocation shows at once
 
 **Response 200**
 ```json
@@ -883,11 +912,23 @@ Public check that a certificate is genuine (what the QR code opens). Shows as li
 - **Fingerprint check:** the server hashes the stored GS3 PDF again and compares it with the `sha256`
   saved when it was signed (A1). `fingerprintMatches: false` means the stored file changed after
   signing. Anyone can also hash their own copy and compare it with `sha256`.
+- `signature` is `null` while a certificate has no signature row yet.
 - Never returns an NRC, email, phone, bank details or form answers.
 
 **Response 404:** `No certificate matches this code`.
 
 ---
+
+### Settings (Person 6, in the backend `.env`)
+
+| Setting | Example | Used for |
+|---|---|---|
+| `UPLOAD_DIR` | `./storage` | Where uploaded and generated files are saved (kept out of Git) |
+| `SMTP_HOST`, `SMTP_PORT` | `localhost`, `1025` | Where emails go (Mailpit in development) |
+| `MAIL_FROM` | `Ministry of Culture and Arts (SPECIMEN) <no-reply@mca.test>` | The sender of every email |
+| `PUBLIC_VERIFY_URL` | `http://localhost:5000/api/verify` | The address in the GS3 QR code; for a phone demo, the PC's network address |
+| `ENABLE_MOCK_PAYMENTS` | `true` | Turns on mock payments for development and demos; off unless exactly `true`, always off in production. Never set it on a real server |
+| `MINISTRY_STATION` | `Head Office, Lusaka` | The station in the signature block: "Location: Ministry of Culture and Arts, <station>" |
 
 ### Generated documents (no endpoint)
 
