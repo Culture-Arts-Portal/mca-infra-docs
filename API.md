@@ -621,6 +621,7 @@ extension. A `.pdf` that is really something else is refused.
 | 400 | `Send the upload as multipart/form-data` | Not a multipart request |
 | 401 | `Please log in` | No or bad token |
 | 403 | `Only citizens can upload application files` | Officer or admin token |
+| 409 | `You have 30 files not yet part of an application (the limit is 30). Remove some, or submit your application first.` | Too many uploads waiting (G2); they are deleted after 7 days if never attached (D10) |
 | 404 | `Service not found` | Unknown or unpublished slug |
 
 ---
