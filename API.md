@@ -346,6 +346,10 @@ Submits a completed form for a service.
 
 The backend checks `formData` against the service's form_schema v1: required fields, `validation` rules, and `showIf` (a hidden field is not required, and its answer is dropped). Unknown field names are rejected.
 
+**File fields** (validated since mca-backend #64): the answer is the list of document ids from `POST /documents`, e.g. `"nrcCopy": [41]`. A single id on its own is accepted and stored as a list. The `showIf` check runs first, so only the file fields shown are required. Each id must be the citizen's own upload, made for that same field, and not yet part of an application; at most the field's `maxFiles`, no id twice. The documents are linked to the new application in the same transaction as the application itself (see "How a file gets onto an application").
+
+After the save the status hook runs for `SUBMITTED` (actor: the citizen). The case then waits, unassigned, for an administrator to assign it (D6 amended, `PATCH /applications/:id/assign`). Until that endpoint is built, the backend still gives it to the next case officer in turn at submit (mca-backend #64), which moves it to `UNDER_REVIEW` and runs the hook for that too (actor: System). See "Notifications and the status hook".
+
 **Response 201**
 ```json
 {
@@ -360,10 +364,15 @@ The backend checks `formData` against the service's form_schema v1: required fie
 | Status | Message | When |
 |---|---|---|
 | 400 | The first problem found, e.g. `Venue name is required` | `formData` breaks a rule |
+| 400 | `Samples of your work must be a list of uploaded file ids` / `… lists the same file twice` / `… can have at most 3 files` | A file answer isn't a list of ids, repeats one, or has more than `maxFiles` |
+| 400 | `NRC copy (both sides): a file wasn't found. Upload it again.` | An id doesn't exist or is someone else's upload (same message, so ids can't be probed) |
+| 400 | `Passport-size photo: a file was uploaded for a different question` | The document was uploaded for another field |
 | 401 | `Please log in` | No or bad token |
 | 403 | `Only citizens can apply` | Officer or admin token |
 | 403 | `Grants are only for registered artists...` | The `requires` rule isn't met (arts grant) |
 | 404 | `Service not found` | Unknown or unpublished slug |
+| 409 | `Passport-size photo: a file is already part of another application. Upload it again.` | The document is already linked to an application |
+| 409 | `One of your files was just removed or used in another application. Reload the page and try again.` | Two submits raced for the same upload; nothing was saved |
 
 ---
 
@@ -413,17 +422,28 @@ Built on branch `feature/back-office-api` in mca-backend, on top of Person 3's `
 
 Each service has approval steps in `workflow_steps`, e.g. the event permit: 1 Officer Review (OFFICER), 2 Permit Approval (ADMIN).
 
+Staff actions (`PATCH /applications/:id/status`), with the statuses of D8:
+
 | Action | From | To |
 |---|---|---|
 | `APPROVE` on a step that isn't the last | `SUBMITTED` / `UNDER_REVIEW` | `UNDER_REVIEW`, `currentStep` + 1 |
-| `APPROVE` on the last step, with a fee (`fee_amount` > 0) | `SUBMITTED` / `UNDER_REVIEW` | `APPROVED_FOR_PAYMENT` (D8, A3: payment comes next) |
+| `APPROVE` on the last step, service with a fee (`fee_amount` > 0) | `SUBMITTED` / `UNDER_REVIEW` | `APPROVED_FOR_PAYMENT` (D8, A3: payment comes next) |
 | `APPROVE` on the last step, no fee (e.g. Arts Grant) | `SUBMITTED` / `UNDER_REVIEW` | `APPROVED_FOR_ISSUANCE` |
-| `REJECT` (comment required) | `SUBMITTED` / `UNDER_REVIEW` | `REJECTED` |
+| `APPROVE` once the payment is verified (`verified_at` set, D12) | `PAYMENT_PAID` | `APPROVED_FOR_ISSUANCE` |
+| `REJECT` (comment required) | `SUBMITTED` / `UNDER_REVIEW` / `PAYMENT_PAID` | `REJECTED` (after payment the hook refunds, A3) |
 | `RETURN` (comment required) | `SUBMITTED` / `UNDER_REVIEW` | `REVERTED` |
 
-- An `OFFICER` may only act on steps whose `roleRequired` is `OFFICER`, on cases assigned to them. An `ADMIN` may act on any step of any case.
-- Every action writes one `application_history` row: `STEP_APPROVED`, `APPROVED_FOR_PAYMENT`, `APPROVED_FOR_ISSUANCE`, `REJECTED` or `REVERTED`. Assignment writes `ASSIGNED`, `REASSIGNED` or `UNASSIGNED` (when an officer is suspended).
-- The rules are in `src/modules/applications/workflow.js` (tested in `tests/workflow.test.js`).
+Moves the system makes, not staff:
+
+| Move | Made by |
+|---|---|
+| `APPROVED_FOR_PAYMENT` → `PENDING_PAYMENT` | The status hook, after creating the invoice (`changeStatus`) |
+| `PENDING_PAYMENT` → `PAYMENT_PAID` | `POST /payments/:id/mock-pay` |
+| `APPROVED_FOR_ISSUANCE` → `PERMIT_ISSUED` | The status hook, after the GS3 and certificate (`changeStatus`) |
+
+- An `OFFICER` may only act on steps whose `roleRequired` is `OFFICER`, on cases assigned to them. An `ADMIN` may act on any step of any case. At `PAYMENT_PAID` the application is still on its last step, so the same role rule applies.
+- Every change writes one `application_history` row with `from_status` and `to_status` (D7). Its `action` is `STEP_APPROVED`, `APPROVED_FOR_PAYMENT`, `APPROVED_FOR_ISSUANCE`, `REJECTED` or `REVERTED` for staff actions, `ASSIGNED`, `REASSIGNED` or `UNASSIGNED` (when an officer is suspended) for assignment, and the new status for system moves. `decided_at` is set on the first `APPROVED_FOR_PAYMENT`, `APPROVED_FOR_ISSUANCE` or `REJECTED` (D5).
+- The rules are in `src/modules/applications/workflow.js` (tested in `tests/workflow.test.js`); every status change is saved by `src/modules/applications/statusChange.js`.
 
 ---
 
@@ -490,7 +510,9 @@ Just the `history` list from above. Same auth and 404 rule.
 | 400 | `A comment is required when you reject or return an application` | |
 | 403 | `Only an admin can act on "Permit Approval"` | Wrong role for the current step |
 | 404 | `Application not found` | |
-| 409 | `This application is APPROVED and can no longer be changed` | Not `SUBMITTED` / `UNDER_REVIEW` |
+| 409 | `This application is PENDING_PAYMENT and can no longer be changed` | Not `SUBMITTED` / `UNDER_REVIEW` / `PAYMENT_PAID` |
+| 409 | `Verify the payment first` | `APPROVE` at `PAYMENT_PAID` before an officer has verified the payment (D12) |
+| 409 | `A paid application can only be approved for issuance or rejected` | `RETURN` at `PAYMENT_PAID` |
 | 409 | `Someone else just updated this application. Reload the page and check it again.` | Two staff acted at the same moment |
 
 A case officer gets `403 This case is assigned to another case officer. Only they can act on it.` or `403 This case isn’t assigned yet. An administrator assigns it to a case officer first.` for a case that isn't assigned to them.
@@ -772,7 +794,7 @@ Payment comes **after** approval for payment (A3), not at submit:
 - When an admin moves the application to `APPROVED_FOR_PAYMENT`, the status hook (see Notifications)
   creates the payment: invoice number `INV-YYYY-NNNNN` (A2), amount copied from `fee_amount`,
   status `PENDING`, an `INVOICE` document, then moves the application to `PENDING_PAYMENT` through
-  Person 3's `applyStatusChange` (see Notifications).
+  Person 3's `changeStatus` (see Notifications).
 - The Arts Grant has no fee and skips payment (`UNDER_REVIEW` → `APPROVED_FOR_ISSUANCE`).
 
 The payment's `id` comes back in `GET /applications/:referenceNo` under `payments`.
@@ -793,6 +815,8 @@ Pays an invoice with the mock provider (no real money). For development and demo
 
 On success: payment `PAID` with `receipt_no` `RCP-YYYY-NNNNN`, `provider_reference` and `paid_at`;
 a `RECEIPT` document (it shows the payment method); the application moves to `PAYMENT_PAID`.
+The payment and the status change are saved in one transaction (`applyStatusChange(tx, …)`), then the
+hook runs for `PAYMENT_PAID`.
 The invoice and receipt PDFs are listed in `GET /applications/:referenceNo/documents`.
 
 **Response 200**
@@ -847,7 +871,7 @@ approves and signs for issuance (`APPROVED_FOR_ISSUANCE`), the status hook gener
 (`GS3` and `LETTER` documents) and the GS2 "Permit issued", saves the certificate (D13:
 `certificate_no` `CRT-YYYY-NNNNN`, random `verification_code`, `valid_from`, `valid_to`, `status`
 `VALID`) and the signature (A1: signer, role, `signed_at`, `sha256` of the final PDF), then moves the
-application to `PERMIT_ISSUED` through Person 3's `applyStatusChange`.
+application to `PERMIT_ISSUED` through Person 3's `changeStatus`.
 
 The GS3 carries a QR code linking to the public verify page, the placeholder emblem and the
 "SPECIMEN, student project, not valid" watermark (A7).
@@ -971,24 +995,32 @@ onStatusChange(application, from, to, actor, comment, extra = {})
   submit call it **after** the status and history are saved, outside the transaction, **without
   waiting** for it: `onStatusChange(...).catch(...)`. A slow PDF never delays the officer's answer.
 - `actor` is who made the change: `{ id, name, role }`. Person 3 looks up the name. Changes made by the
-  system (e.g. auto-assign at submit, D6) use `{ id: null, name: 'System', role: 'SYSTEM' }`.
+  system (e.g. the hook's moves to `PENDING_PAYMENT` and `PERMIT_ISSUED`) use `{ id: null, name: 'System', role: 'SYSTEM' }` when the
+  hook is called.
 - `comment` is the officer's comment or `null`. `extra` carries anything else, e.g. `{ declaration }` at submit.
 - **The hook never writes a status itself.** For the system moves (`APPROVED_FOR_PAYMENT` →
   `PENDING_PAYMENT`, `APPROVED_FOR_ISSUANCE` → `PERMIT_ISSUED`) it calls Person 3's
-  `applyStatusChange(applicationId, to, actor, comment)`, which saves the status and its history row
-  (D7, `from_status` / `to_status`) and then calls the hook again for the new status. So every change
-  has history and fires the hook. The hook for `PENDING_PAYMENT` and `PERMIT_ISSUED` only sends emails,
-  so there is no loop.
+  `changeStatus(applicationId, to, actor, comment)`, which saves the status and its history row
+  (D7, `from_status` / `to_status`) in its own transaction and then calls the hook again for the new
+  status. So every change has history and fires the hook. The hook for `PENDING_PAYMENT` and
+  `PERMIT_ISSUED` only sends emails, so there is no loop. `changeStatus` refuses (409) any other move.
+- **History needs a user.** `application_history.actor_id` can't be empty, so for a system move the hook
+  passes `{ ...SYSTEM_ACTOR, id: <the id of the person whose change triggered it> }`, e.g. the admin who
+  approved for payment.
+- **Saving something else in the same transaction** (e.g. mock pay: the payment and `PAYMENT_PAID`
+  together): call `applyStatusChange(tx, application, to, actor, { comment, action, currentStep })` inside
+  your transaction, then `notify(application, from, to, actor, comment)` after it commits. Both are in
+  `src/modules/applications/statusChange.js`; `actorFor(auth)` gives the `{ id, name, role }` for a token.
 - The hook catches its own errors and logs them without personal data (D18); it never throws back.
 
 | `to` | What the hook does |
 |---|---|
 | `SUBMITTED` | GS1 (with the applicant's signature from `extra.declaration`) and GS2 "Submission received" |
 | `REVERTED` | Email with the officer's `comment` (what to fix); GS2 suggested |
-| `APPROVED_FOR_PAYMENT` | Decision letter (signed by `actor`), invoice, GS2 "Payment required", creates the payment; then `applyStatusChange(id, 'PENDING_PAYMENT', System)` |
+| `APPROVED_FOR_PAYMENT` | Decision letter (signed by `actor`), invoice, GS2 "Payment required", creates the payment; then `changeStatus(id, 'PENDING_PAYMENT', System)` |
 | `PENDING_PAYMENT` | Emails the GS2 "Payment required" with the invoice |
 | `PAYMENT_PAID` | Receipt; emails it |
-| `APPROVED_FOR_ISSUANCE` | GS3 and letter (signed by `actor`), certificate, GS2 "Permit issued"; then `applyStatusChange(id, 'PERMIT_ISSUED', System)` |
+| `APPROVED_FOR_ISSUANCE` | GS3 and letter (signed by `actor`), certificate, GS2 "Permit issued"; then `changeStatus(id, 'PERMIT_ISSUED', System)` |
 | `PERMIT_ISSUED` | Emails the GS2 "Permit issued" with the GS3 and letter |
 | `REJECTED` | Email with the `comment`; after payment, the payment becomes `REFUNDED` (A3); GS2 suggested |
 
@@ -997,7 +1029,7 @@ The `SUBMITTED` email goes out with the GS2 "Submission received". Emails go to 
 
 ### Open questions (for the DB session)
 - **Decided 26 Nov: kwacha everywhere.** 
-- **File fields:** decided. Uploads exist (`POST /documents`), so file answers are checked and the files attached on submit (see "How a file gets onto an application").
+- **File fields:** decided. Uploads exist (`POST /documents`), so file answers are checked and the files attached on submit (see "How a file gets onto an application"; mca-backend #64).
 - **Person 6: certificates.** Number format `CRT-YYYY-NNNNN` (A2), separate from the application's `MCA-` reference. Validity per service as in A8, to be confirmed by Person 1.
 - **Person 6: GS2 for REVERTED and REJECTED.** Suggested in the brief; add them?
 - **Person 6 with the team lead:** each service's validity period and standard conditions for the GS3 and letter.
