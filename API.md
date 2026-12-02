@@ -84,8 +84,8 @@ Every response uses the same shape.
 | GET | `/documents/:id` | Owner, assigned officer, Admin | Person 6 | Built |
 | DELETE | `/documents/:id` | Owner | Person 6 | Built |
 | GET | `/applications/:referenceNo/documents` | Owner, assigned officer, Admin | Person 6 | Draft |
-| POST | `/payments/:id/mock-pay` | Owner (citizen) | Person 6 | Agreed (code in PR #53) |
-| PATCH | `/payments/:id/verify` | Assigned officer, Admin | Person 6 | Agreed (code in PR #53) |
+| POST | `/payments/:id/mock-pay` | Owner (citizen) | Person 6 | Built |
+| PATCH | `/payments/:id/verify` | Assigned officer, Admin | Person 6 | Built |
 | GET | `/certificates/:id/pdf` | Owner, assigned officer, Admin | Person 6 | Agreed (code in PR #56) |
 | PATCH | `/certificates/:id/revoke` | Admin | Person 6 | Agreed (code in PR #56) |
 | GET | `/verify/:code` | Public | Person 6 | Agreed (code in PR #56) |
