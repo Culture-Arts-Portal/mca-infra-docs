@@ -86,9 +86,9 @@ Every response uses the same shape.
 | GET | `/applications/:referenceNo/documents` | Owner, assigned officer, Admin | Person 6 | Draft |
 | POST | `/payments/:id/mock-pay` | Owner (citizen) | Person 6 | Built |
 | PATCH | `/payments/:id/verify` | Assigned officer, Admin | Person 6 | Built |
-| GET | `/certificates/:id/pdf` | Owner, assigned officer, Admin | Person 6 | Agreed (code in PR #56) |
-| PATCH | `/certificates/:id/revoke` | Admin | Person 6 | Agreed (code in PR #56) |
-| GET | `/verify/:code` | Public | Person 6 | Agreed (code in PR #56) |
+| GET | `/certificates/:id/pdf` | Owner, assigned officer, Admin | Person 6 | Built |
+| PATCH | `/certificates/:id/revoke` | Admin | Person 6 | Built |
+| GET | `/verify/:code` | Public | Person 6 | Built |
 
 Status: **To do** → **Draft** (written here) → **Agreed** (team approved) → **Built**
 
@@ -854,6 +854,7 @@ Public check that a certificate is genuine (what the QR code opens). Shows as li
 | `MAIL_FROM` | `Ministry of Culture and Arts (SPECIMEN) <no-reply@mca.test>` | The sender of every email |
 | `PUBLIC_VERIFY_URL` | `http://localhost:5000/api/verify` | The address in the GS3 QR code; for a phone demo, the PC's network address |
 | `ENABLE_MOCK_PAYMENTS` | `true` | Turns on mock payments for development and demos; off unless exactly `true`, always off in production. Never set it on a real server |
+| `MINISTRY_STATION` | `Head Office, Lusaka` | The station in the signature block: "Location: Ministry of Culture and Arts, <station>" |
 
 ### Generated documents (no endpoint)
 
