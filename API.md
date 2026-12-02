@@ -74,6 +74,7 @@ Every response uses the same shape.
 | GET | `/applications/:referenceNo` | Owner, Officer, Admin | Person 5 | Draft |
 | GET | `/applications/:id/history` | Owner, Officer, Admin | Person 5 | Draft |
 | PATCH | `/applications/:id/status` | Officer, Admin | Person 5 | Draft |
+| PATCH | `/applications/:id/assign` | Admin | Person 5 | Draft |
 | GET | `/admin/stats` | Admin | Person 5 | Draft |
 | GET | `/admin/services` | Admin | Person 5 | Draft |
 | GET | `/admin/services/:id` | Admin | Person 5 | Draft |
@@ -400,6 +401,14 @@ One application with its answers and history.
 
 Built on branch `feature/back-office-api` in mca-backend, on top of Person 3's `feature/applications-submit`.
 
+### Who works on which case (D6, changed 2 Dec 2026)
+
+- A submitted case is `SUBMITTED` with **no case officer**. Nothing is assigned automatically.
+- An **administrator** assigns it to a chosen, active case officer (`PATCH /applications/:id/assign`), which moves it to `UNDER_REVIEW`. Administrators can reassign any open case.
+- **Every staff member sees every case** (queue, details, history).
+- A **case officer can only act** on cases assigned to them: those have `canAct: true` and make up their "My cases". `PATCH /status` on any other case answers `403`.
+- Administrators can act on every case, at any step.
+
 ### How an application moves through its approval steps
 
 Each service has approval steps in `workflow_steps`, e.g. the event permit: 1 Officer Review (OFFICER), 2 Permit Approval (ADMIN).
@@ -407,12 +416,13 @@ Each service has approval steps in `workflow_steps`, e.g. the event permit: 1 Of
 | Action | From | To |
 |---|---|---|
 | `APPROVE` on a step that isn't the last | `SUBMITTED` / `UNDER_REVIEW` | `UNDER_REVIEW`, `currentStep` + 1 |
-| `APPROVE` on the last step | `SUBMITTED` / `UNDER_REVIEW` | `APPROVED` |
+| `APPROVE` on the last step, with a fee (`fee_amount` > 0) | `SUBMITTED` / `UNDER_REVIEW` | `APPROVED_FOR_PAYMENT` (D8, A3: payment comes next) |
+| `APPROVE` on the last step, no fee (e.g. Arts Grant) | `SUBMITTED` / `UNDER_REVIEW` | `APPROVED_FOR_ISSUANCE` |
 | `REJECT` (comment required) | `SUBMITTED` / `UNDER_REVIEW` | `REJECTED` |
-| `RETURN` (comment required) | `SUBMITTED` / `UNDER_REVIEW` | `RETURNED` |
+| `RETURN` (comment required) | `SUBMITTED` / `UNDER_REVIEW` | `REVERTED` |
 
-- An `OFFICER` may only act on steps whose `roleRequired` is `OFFICER`. An `ADMIN` may act on any step.
-- Every action writes one `application_history` row: `STEP_APPROVED`, `APPROVED`, `REJECTED` or `RETURNED`.
+- An `OFFICER` may only act on steps whose `roleRequired` is `OFFICER`, on cases assigned to them. An `ADMIN` may act on any step of any case.
+- Every action writes one `application_history` row: `STEP_APPROVED`, `APPROVED_FOR_PAYMENT`, `APPROVED_FOR_ISSUANCE`, `REJECTED` or `REVERTED`. Assignment writes `ASSIGNED`, `REASSIGNED` or `UNASSIGNED` (when an officer is suspended).
 - The rules are in `src/modules/applications/workflow.js` (tested in `tests/workflow.test.js`).
 
 ---
@@ -422,6 +432,7 @@ Each service has approval steps in `workflow_steps`, e.g. the event permit: 1 Of
 - **Auth:** `OFFICER` or `ADMIN`
 - **Query (optional):** `status` (comma-separated, default `SUBMITTED,UNDER_REVIEW`), `service` (a slug)
 - Oldest first, at most 200.
+- Each row also has `assignedOfficerId` and `assignedOfficer` (`{ id, name }` or `null` = unassigned).
 
 **Response 200**
 ```json
@@ -438,7 +449,7 @@ Each service has approval steps in `workflow_steps`, e.g. the event permit: 1 Of
   "message": "Queue retrieved"
 }
 ```
-`canAct` is `true` when the caller's role may act on the current step.
+`canAct` is `true` when the caller's role may act on the current step **and** (for a case officer) the case is assigned to them.
 
 **Errors:** 400 `Unknown status "X"`, 401, 403 `Only ministry staff can do this`.
 
@@ -481,6 +492,30 @@ Just the `history` list from above. Same auth and 404 rule.
 | 404 | `Application not found` | |
 | 409 | `This application is APPROVED and can no longer be changed` | Not `SUBMITTED` / `UNDER_REVIEW` |
 | 409 | `Someone else just updated this application. Reload the page and check it again.` | Two staff acted at the same moment |
+
+A case officer gets `403 This case is assigned to another case officer. Only they can act on it.` or `403 This case isn’t assigned yet. An administrator assigns it to a case officer first.` for a case that isn't assigned to them.
+
+---
+
+### PATCH /applications/:id/assign
+
+Give an open case to a case officer, or move it to another one. **Administrators only.**
+
+```json
+{ "officerId": 7 }
+```
+- A `SUBMITTED` case moves to `UNDER_REVIEW`; an `UNDER_REVIEW` case keeps its status.
+- History: `ASSIGNED` ("Assigned to Mutale Phiri") or `REASSIGNED` ("Reassigned from Test Officer to Mutale Phiri"), with from/to status (D7).
+- Assigning to the officer who already has it changes nothing.
+
+**Response 200:** the updated application (same shape as `GET /applications/:referenceNo`), message `Assigned to Mutale Phiri`.
+
+| Status | Message | When |
+|---|---|---|
+| 400 | `Choose an active case officer` | `officerId` is missing, not an `OFFICER`, or suspended |
+| 403 | `Only administrators assign cases` | Caller isn't an `ADMIN` |
+| 404 | `Application not found` | |
+| 409 | `Only open cases can be assigned. This one is REJECTED.` | Not `SUBMITTED` / `UNDER_REVIEW` |
 
 ---
 
@@ -536,17 +571,28 @@ Every officer and administrator (never citizens): `id`, `name`, `email`, `phone`
 
 #### PATCH /admin/staff/:id
 
+Change a staff member's role, **suspend** their access, or restore it. Send either or both:
 ```json
 { "role": "ADMIN" }
+{ "suspended": true }
+{ "suspended": false }
 ```
 | Status | Message | When |
 |---|---|---|
-| 200 | `Role updated` | |
-| 400 | `You can’t change your own role. Ask another administrator.` | `:id` is the caller |
+| 200 | `Role updated` / `Account suspended` / `Account restored` | |
+| 400 | `You can’t change your own account. Ask another administrator.` | `:id` is the caller |
+| 400 | `Send a role or suspended` | Neither was sent |
 | 404 | `Staff member not found` | Unknown id, or the account is a citizen's |
-| 409 | `There must always be at least one administrator` | Demoting the last administrator |
+| 409 | `There must always be at least one active administrator` | Demoting or suspending the last active administrator |
 
-The new role is in the person's token from their **next sign-in** (tokens last 1 hour).
+**Suspending** (`users.suspended_at`, migration 10):
+- the person can't sign in: `POST /auth/staff/login` answers `403 This account is suspended. Contact an administrator.`;
+- an open session stops at once: every staff request and `GET /auth/me` answer `401 Please log in`;
+- their open cases (`SUBMITTED` / `UNDER_REVIEW`) go back to unassigned, each with an `UNASSIGNED` history row. The response has `unassignedCases` (how many).
+
+Role changes and suspensions apply **immediately**: staff routes read the account fresh from the database (`requireActiveAccount` middleware) instead of trusting the 1-hour token.
+
+`GET /admin/staff` rows also have `suspendedAt` (`null` = active).
 
 #### GET /admin/stats
 
@@ -560,7 +606,7 @@ Numbers for the dashboard. Admin only.
   "recentActivity": [ { "id": 40, "action": "APPROVED", "createdAt": "...", "actor": { "name": "Test Admin", "role": "ADMIN" }, "referenceNo": "MCA-2026-00001", "serviceName": "Event / Performance Permit" } ]
 }
 ```
-`overdue` = open applications older than `slaDays`.
+`overdue` = open applications older than `slaDays`. `unassigned` = open applications waiting for an administrator to assign a case officer.
 
 ## Documents, payments and certificates (Person 6)
 
@@ -575,6 +621,17 @@ Statuses are the 10 of D8: `DRAFT`, `SUBMITTED`, `UNDER_REVIEW`, `APPROVED_FOR_P
 2. In `POST /applications`, a file field's answer is the **list of those ids**, e.g. `"venuePermission": [41]`.
 3. On submit, the backend checks each id belongs to this user and this field, is not attached to
    another application, and respects the field's `maxFiles`. Then it links the documents to the application.
+   **Built (2 Dec):** `validateFormData.js` checks each file answer is a list of ids, that required file
+   questions have at least one and `maxFiles` isn't exceeded; `attachFiles.js` checks each document and links it,
+   inside the submit transaction (if anything is wrong, nothing is saved).
+
+   | Status | Message | When |
+   |---|---|---|
+   | 400 | `Copy of NRC is required` | A required file question is empty |
+   | 400 | `Copy of NRC: upload at most 1 file` | More ids than `maxFiles` |
+   | 400 | `Copy of NRC: a file wasn't found. Please upload it again.` | Unknown id, or someone else's file |
+   | 400 | `Copy of NRC: a file was uploaded for a different question` | The document's `field_name` is another question |
+   | 409 | `Copy of NRC: a file is already part of another application` | Already linked to an application |
    **Exception:** the Arts Grant may reuse documents already attached to the citizen's own artist
    registration (D9, D10). Those keep their link to the registration.
 4. When an application is `REVERTED`, the citizen uploads new files the same way and resubmits
@@ -940,7 +997,7 @@ The `SUBMITTED` email goes out with the GS2 "Submission received". Emails go to 
 
 ### Open questions (for the DB session)
 - **Decided 26 Nov: kwacha everywhere.** 
-- **File fields:** the upload endpoint comes later. Until then, should file fields be skipped by validation?
+- **File fields:** decided. Uploads exist (`POST /documents`), so file answers are checked and the files attached on submit (see "How a file gets onto an application").
 - **Person 6: certificates.** Number format `CRT-YYYY-NNNNN` (A2), separate from the application's `MCA-` reference. Validity per service as in A8, to be confirmed by Person 1.
 - **Person 6: GS2 for REVERTED and REJECTED.** Suggested in the brief; add them?
 - **Person 6 with the team lead:** each service's validity period and standard conditions for the GS3 and letter.
