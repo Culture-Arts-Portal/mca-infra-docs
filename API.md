@@ -606,6 +606,17 @@ Statuses are the 10 of D8: `DRAFT`, `SUBMITTED`, `UNDER_REVIEW`, `APPROVED_FOR_P
 2. In `POST /applications`, a file field's answer is the **list of those ids**, e.g. `"venuePermission": [41]`.
 3. On submit, the backend checks each id belongs to this user and this field, is not attached to
    another application, and respects the field's `maxFiles`. Then it links the documents to the application.
+   **Built (2 Dec):** `validateFormData.js` checks each file answer is a list of ids, that required file
+   questions have at least one and `maxFiles` isn't exceeded; `attachFiles.js` checks each document and links it,
+   inside the submit transaction (if anything is wrong, nothing is saved).
+
+   | Status | Message | When |
+   |---|---|---|
+   | 400 | `Copy of NRC is required` | A required file question is empty |
+   | 400 | `Copy of NRC: upload at most 1 file` | More ids than `maxFiles` |
+   | 400 | `Copy of NRC: a file wasn't found. Please upload it again.` | Unknown id, or someone else's file |
+   | 400 | `Copy of NRC: a file was uploaded for a different question` | The document's `field_name` is another question |
+   | 409 | `Copy of NRC: a file is already part of another application` | Already linked to an application |
    **Exception:** the Arts Grant may reuse documents already attached to the citizen's own artist
    registration (D9, D10). Those keep their link to the registration.
 4. When an application is `REVERTED`, the citizen uploads new files the same way and resubmits
@@ -945,7 +956,7 @@ The `SUBMITTED` email goes out with the GS2 "Submission received". Emails go to 
 
 ### Open questions (for the DB session)
 - **Decided 26 Nov: kwacha everywhere.** 
-- **File fields:** the upload endpoint comes later. Until then, should file fields be skipped by validation?
+- **File fields:** decided. Uploads exist (`POST /documents`), so file answers are checked and the files attached on submit (see "How a file gets onto an application").
 - **Person 6: certificates.** Number format `CRT-YYYY-NNNNN` (A2), separate from the application's `MCA-` reference. Validity per service as in A8, to be confirmed by Person 1.
 - **Person 6: GS2 for REVERTED and REJECTED.** Suggested in the brief; add them?
 - **Person 6 with the team lead:** each service's validity period and standard conditions for the GS3 and letter.
