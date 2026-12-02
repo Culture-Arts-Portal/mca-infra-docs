@@ -705,7 +705,8 @@ The payment's `id` comes back in `GET /applications/:referenceNo` under `payment
 #### POST /payments/:id/mock-pay
 
 Pays an invoice with the mock provider (no real money). For development and demos only:
-switched off when `NODE_ENV=production` (it then answers 404).
+**opt-in**: it only works when the backend has `ENABLE_MOCK_PAYMENTS=true`, and never when
+`NODE_ENV=production`. Otherwise it answers 404, as if it didn't exist (security check G1).
 
 - **Auth:** Logged in, role `CITIZEN`, owner of the payment's application
 - **Rule:** the application must be `PENDING_PAYMENT` and the payment `PENDING`
@@ -851,6 +852,7 @@ Public check that a certificate is genuine (what the QR code opens). Shows as li
 | `SMTP_HOST`, `SMTP_PORT` | `localhost`, `1025` | Where emails go (Mailpit in development) |
 | `MAIL_FROM` | `Ministry of Culture and Arts (SPECIMEN) <no-reply@mca.test>` | The sender of every email |
 | `PUBLIC_VERIFY_URL` | `http://localhost:5000/api/verify` | The address in the GS3 QR code; for a phone demo, the PC's network address |
+| `ENABLE_MOCK_PAYMENTS` | `true` | Turns on mock payments for development and demos; off unless exactly `true`, always off in production. Never set it on a real server |
 
 ### Generated documents (no endpoint)
 
