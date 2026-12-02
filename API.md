@@ -142,6 +142,18 @@ Always take the caller from `req.auth`, never from the request body (a user coul
 else's id). `req.auth` comes from the token, so it can be up to 1 hour old: when you need the
 user's current details, read them from the database, as `/auth/me` does.
 
+**Rate limits.** To stop password guessing, each IP address gets a limited number of tries.
+The count is per IP address, never per email, so nobody can lock someone else out on purpose.
+
+| Endpoint | Limit |
+|---|---|
+| `POST /auth/login` | 10 failed tries per 15 minutes (successful logins don't count) |
+| `POST /auth/staff/login` | 10 failed tries per 15 minutes (successful logins don't count) |
+| `POST /auth/register` | 5 accounts per hour |
+
+Over the limit, the answer is 429 with the usual error shape and a `Retry-After` header (seconds to wait).
+The 429 comes before the password is checked and is the same whether or not the email exists.
+
 ---
 
 ### POST /auth/register
@@ -183,6 +195,7 @@ The NRC is not collected at registration: a service that needs it asks for it on
 |---|---|---|
 | 400 | `Name is required` (or the first rule broken) | A field is missing or breaks a rule |
 | 409 | `An account with this email already exists` | Email already registered |
+| 429 | `Too many accounts created. Please try again in an hour.` | More than 5 registrations from this IP address in an hour |
 
 ---
 
@@ -204,6 +217,7 @@ The NRC is not collected at registration: a service that needs it asks for it on
 | 400 | `Email and password are required` | Either is missing |
 | 401 | `Email or password is incorrect` | Wrong email **or** wrong password (same message on purpose, so nobody can find out which emails are registered) |
 | 403 | `Staff accounts sign in on the staff portal.` | The email and password are right, but it's an `OFFICER` or `ADMIN` account |
+| 429 | `Too many attempts. Please wait 15 minutes and try again.` | More than 10 failed tries from this IP address in 15 minutes |
 
 ---
 
@@ -215,6 +229,7 @@ but for **officers and admins only**. Citizens and staff sign in at separate pla
 | Status | Message | When |
 |---|---|---|
 | 403 | `This sign-in is for ministry staff only. Citizens log in on the main site.` | The email and password are right, but it's a `CITIZEN` account |
+| 429 | `Too many attempts. Please wait 15 minutes and try again.` | More than 10 failed tries from this IP address in 15 minutes |
 
 Both doors check the portal **after** the password, so a wrong password always gets the same 401 and never reveals which emails exist.
 
