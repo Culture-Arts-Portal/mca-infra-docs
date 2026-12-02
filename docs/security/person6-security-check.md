@@ -3,6 +3,7 @@
 Week 8 review of Person 6's code against the project rules and decisions A1-A7, D10-D18.
 Checked on 2 Dec 2026 against `mca-backend` `develop` and the open PRs #53 (payments), #54 (invoice and
 receipt), #55 (GS1, letters, GS3), #56 (verify, revoke), #57 (NRC).
+Updated 2 Dec 2026: G1-G3 fixed (#53, #58); Excel removed from uploads (#65).
 
 Status: ✅ covered and tested · ⚠️ gap, fix planned · ℹ️ for another owner
 
@@ -11,8 +12,8 @@ Status: ✅ covered and tested · ⚠️ gap, fix planned · ℹ️ for another 
 | Check | Status | Where |
 |---|---|---|
 | File type from the **content**, never the extension or the browser's claim | ✅ | `detectFileType.js` (file-type 22.3.0); a renamed `.exe` is refused (tested) |
-| Only JPEG, PNG, PDF; `.xlsx` only for the grant budget (A4) | ✅ | `checkFiles.js` allow-list; a schema can narrow but never widen it |
-| `.xlsx` checked inside the ZIP: `xl/workbook.xml`, no `xl/vbaProject.bin` (no macros); `.xls`/`.xlsm` refused | ✅ | `xlsxCheck.js` reads only the ZIP's table of contents, never unpacks (no ZIP bomb); broken ZIPs refused |
+| Only JPEG, PNG and PDF, for every field, the grant budget included (A4, confirmed by the team lead) | ✅ | `checkFiles.js` allow-list; a schema can narrow but never widen it |
+| Excel, Word, ZIP files and renamed programs refused, even if a schema lists them | ✅ | detected by content and refused by the allow-list (tested); the `.xlsx` check was removed with the Excel rule (#65) |
 | SVG and other unknown content refused (SVG can carry scripts) | ✅ | unknown type = refused |
 | 2 MB per file, 10 files per request, small text fields | ✅ | `upload.js` (multer limits) + `checkFiles.js` |
 | Files read into memory and checked **before** anything is written to disk | ✅ | `upload.js` (memory storage) |
@@ -20,8 +21,8 @@ Status: ✅ covered and tested · ⚠️ gap, fix planned · ℹ️ for another 
 | Stored path never sent to the client (A5) | ✅ | API returns metadata only, never `file_path` |
 | A failed save leaves no half-done state | ✅ | files removed again if the database rows fail |
 | file-type version without the endless-loop bug (GHSA-5v7r-6r5c-r473) | ✅ | 22.3.0 |
-| Limit on how much one citizen can upload | ⚠️ | **G2**: no rate limit on `POST /documents`, no cap on never-attached uploads (disk could be filled) |
-| Never-attached uploads deleted after 7 days (D10) | ⚠️ | **G3**: the cleanup job isn't built yet (the index for it exists) |
+| Limit on how much one citizen can upload | ✅ | **G2 fixed (#58)**: at most 30 uploads not yet part of an application per citizen (60 MB), 409 with what to do. A rate limit on `POST /documents` can follow now that express-rate-limit is in (#56) |
+| Never-attached uploads deleted after 7 days (D10) | ✅ | **G3 fixed (#58)**: `npm run cleanup:uploads`, to be scheduled daily on a server (Person 1) |
 
 ## 2. Access to documents (A5)
 
@@ -43,7 +44,7 @@ Status: ✅ covered and tested · ⚠️ gap, fix planned · ℹ️ for another 
 | Amount copied from the fee saved at submit, never from the request | ✅ | `createInvoice` (D12) |
 | Receipt and invoice numbers never reused | ✅ | counters table (A2) |
 | Only the assigned officer or an admin verifies; once only | ✅ | tested |
-| Mock payments can never run on a real server | ⚠️ | **G1**: off only when `NODE_ENV=production`. If a server forgets to set it, `env.js` defaults to `development` and mock pay works. Should be **opt-in** (`ENABLE_MOCK_PAYMENTS=true`) |
+| Mock payments can never run on a real server | ✅ | **G1 fixed (#53)**: opt-in, only with `ENABLE_MOCK_PAYMENTS=true` and never with `NODE_ENV=production`; a forgotten setting means off (tested) |
 
 ## 4. Certificates and the public verify page
 
@@ -86,9 +87,9 @@ Status: ✅ covered and tested · ⚠️ gap, fix planned · ℹ️ for another 
 
 | # | Gap | Owner | Plan |
 |---|---|---|---|
-| G1 | Mock pay should be opt-in, not "off in production" | Person 6 | `ENABLE_MOCK_PAYMENTS=true` required; add to #53 |
-| G2 | Upload limits per citizen | Person 6 | rate limit on `POST /documents` + cap on never-attached uploads (e.g. 50) |
-| G3 | 7-day cleanup of never-attached uploads | Person 6 | a small job (or a script run daily) using the existing index |
+| G1 | Mock pay should be opt-in, not "off in production" | Person 6 | ✅ fixed in #53 (merged) |
+| G2 | Upload limits per citizen | Person 6 | ✅ cap of 30 waiting uploads in #58 (merged); optional rate limit later |
+| G3 | 7-day cleanup of never-attached uploads | Person 6 | ✅ `npm run cleanup:uploads` in #58 (merged); Person 1 schedules it daily |
 | G4 | Full error objects in 500 logs | Person 2 | log name and code only, or redact |
 | G5 | Random verification codes when certificates are created | Person 6 | when the hook issues certificates (needs Person 3's hook call) |
 | G6 | Grant officer can't open reused registration files | Person 6 | with the GS1 / Annex C wiring |
