@@ -73,6 +73,7 @@ Every response uses the same shape.
 | GET | `/applications/mine` | Citizen | Person 3 | Draft (until PR #12 merges) |
 | GET | `/applications/queue` | Officer, Admin | Person 5 | Draft |
 | GET | `/applications/:referenceNo` | Owner, Officer, Admin | Person 5 | Draft |
+| PUT | `/applications/:referenceNo/resubmit` | Citizen (owner) | Person 3 | Agreed (code in the resubmit PR) |
 | GET | `/applications/:id/history` | Owner, Officer, Admin | Person 5 | Draft |
 | PATCH | `/applications/:id/status` | Officer, Admin | Person 5 | Draft |
 | PATCH | `/applications/:id/assign` | Admin | Person 5 | Draft |
@@ -441,6 +442,62 @@ One application with its answers and history.
 - **Auth:** The citizen who owns it, or an `OFFICER` / `ADMIN`
 - **404** `Application not found` if it doesn't exist **or** belongs to someone else (so nobody can find out which reference numbers exist)
 
+#### PUT /applications/:referenceNo/resubmit
+
+Resubmitting a returned application: the citizen fixes what the case officer asked for (the `REVERTED`
+comment) and sends the application back.
+
+- **Auth:** Logged in, role `CITIZEN`, and the owner of the application.
+- **Rule:** only while the application is `REVERTED`.
+- **Request body:** the same as `POST /applications`, without `serviceSlug`:
+
+```json
+{
+  "formData": { "...": "the whole form again, every answer" },
+  "declaration": { "typedName": "Test Citizen", "agreed": true }
+}
+```
+
+- `formData` is checked exactly as at submit: required fields, rules, `showIf`, unknown fields, the
+  `requires` rule, and the declaration. Until form versions are kept (migration 10), answers are
+  checked against the service's current form; the application keeps its `formVersion`.
+- **Files replace, per field.** A file field's list is that field's complete new set:
+  - ids already on this application for that field are **kept**: send them again;
+  - new uploads (`POST /documents`) are **attached**;
+  - this application's uploads left out of every list are **unlinked** (and, like any upload that
+    isn't part of an application, deleted after 7 days).
+  A file that belongs to another application is still refused (409).
+- The fee is worked out again from the new answers (e.g. a changed attendance for the event permit).
+
+**What happens**
+1. `REVERTED` → `SUBMITTED` at **step 1**: every approval step runs again on the changed answers.
+   History: `RESUBMITTED` (from `REVERTED` to `SUBMITTED`, actor: the citizen).
+2. If the application has a case officer, it goes straight back to them (`UNDER_REVIEW`, history
+   `ASSIGNED`, "Back to the case officer after the applicant's changes"). Without one it is assigned
+   as at submit (D6).
+3. The status hook runs for `SUBMITTED` again: a new GS1 signed with the declaration, and the GS2
+   "Submission received" by email.
+
+**Response 200:** the same shape as `POST /applications`, message `Application resubmitted`.
+```json
+{ "success": true,
+  "data": { "id": 12, "referenceNo": "MCA-2026-00012", "status": "UNDER_REVIEW", "currentStep": 1, "fee": "500", "submittedAt": "..." },
+  "message": "Application resubmitted" }
+```
+
+**Errors**
+
+| Status | Message | When |
+|---|---|---|
+| 400 | The first problem found, e.g. `Passport-size photo is required` | `formData` breaks a rule, or a file is missing or uploaded for another question (as at submit) |
+| 400 | `Tick the declaration and type your name to submit` | No declaration, not ticked, or not the account's name |
+| 401 | `Please log in` | No or bad token |
+| 403 | `Only citizens can resubmit` | Officer or admin token |
+| 403 | `Grants are only for registered artists...` | The `requires` rule isn't met any more |
+| 404 | `Application not found` | Unknown reference, or someone else's application |
+| 409 | `Only an application returned for changes can be resubmitted. This one is UNDER_REVIEW.` | Not `REVERTED` |
+| 409 | `Passport-size photo: a file is already part of another application. Upload it again.` | A file id belongs to another application |
+
 ---
 
 ## Back office endpoints (officers and admins)
@@ -696,8 +753,9 @@ Statuses are the 10 of D8: `DRAFT`, `SUBMITTED`, `UNDER_REVIEW`, `APPROVED_FOR_P
    in the grant form's `requires.reuseDocuments` (`nrcCopy`, `nrcFront`, `nrcBack`, `photo`,
    `workSamples`). The grant's officer sees them in the grant's documents list and can open them
    (security check G6, see `GET /documents/:id`).
-4. When an application is `REVERTED`, the citizen uploads new files the same way and resubmits
-   (back to `SUBMITTED`, Person 3's resubmit endpoint).
+4. When an application is `REVERTED`, the citizen uploads new files the same way and resubmits with
+   `PUT /applications/:referenceNo/resubmit`: each file field's list replaces that field's files
+   (send the old ids to keep them). See that endpoint.
 
 Uploads never attached to an application are deleted after **7 days**, so a citizen can take their
 time over a long form.
