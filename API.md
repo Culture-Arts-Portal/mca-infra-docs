@@ -289,7 +289,7 @@ The frontend replaces its saved token with the new one.
 | 400 | `New password must be different from the current one` | Same as the current password |
 | 400 | `Current password is incorrect` | Wrong current password. 400, not 401: the user is still logged in, so the frontend must not log them out |
 | 401 | `Please log in` | No token, a bad token, an expired token, or the account was deleted |
-| 429 | `Too many attempts. Please wait 15 minutes and try again.` | More than 5 wrong current passwords from this IP address in 15 minutes |
+| 429 | `Too many attempts. Please wait 15 minutes and try again.` | More than 5 failed tries from this IP address in 15 minutes |
 
 **Why the current password?** Someone who finds a computer left logged in, or who stole a token, must not be able to lock the real owner out.
 
