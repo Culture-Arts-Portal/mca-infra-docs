@@ -64,6 +64,7 @@ Every response uses the same shape.
 | POST | `/auth/login` | Public (citizens) | Person 2 | Built |
 | POST | `/auth/staff/login` | Public (officers, admins) | Person 5 | Draft |
 | GET | `/auth/me` | Logged in | Person 2 | Built |
+| PATCH | `/auth/password` | Logged in | Person 2 | Draft |
 | GET | `/services` | Public | Person 3 | Built|
 | GET | `/services/:slug` | Public | Person 3 | Built |
 | POST | `/services` | Admin | Person 5 | Draft |
@@ -257,6 +258,42 @@ Returns the logged-in user, read fresh from the database.
 | Status | Message | When |
 |---|---|---|
 | 401 | `Please log in` | No token, a bad token, an expired token, or the user no longer exists |
+
+---
+
+### PATCH /auth/password
+
+Changes the logged-in user's password. Works for every role.
+
+- **Auth:** Logged in (`Authorization: Bearer <token>`)
+- **Request body:**
+
+| Field | Required | Rules |
+|---|---|---|
+| `currentPassword` | Yes | The password the user has now |
+| `newPassword` | Yes | Same rule as register (8 to 72 characters), and different from the current one |
+
+```json
+{ "currentPassword": "Password123!", "newPassword": "NewPassword456!" }
+```
+
+**Response 200**: a fresh `token` and the `user`, the same `data` shape as login, message `Password changed`.
+The frontend replaces its saved token with the new one.
+
+**Errors**
+
+| Status | Message | When |
+|---|---|---|
+| 400 | `Current password and new password are required` | Either is missing |
+| 400 | `New password must be 8 to 72 characters (fewer if you use emoji or accents)` | Breaks the password rule |
+| 400 | `New password must be different from the current one` | Same as the current password |
+| 400 | `Current password is incorrect` | Wrong current password. 400, not 401: the user is still logged in, so the frontend must not log them out |
+| 401 | `Please log in` | No token, a bad token, an expired token, or the account was deleted |
+| 429 | `Too many attempts. Please wait 15 minutes and try again.` | More than 5 failed tries from this IP address in 15 minutes |
+
+**Why the current password?** Someone who finds a computer left logged in, or who stole a token, must not be able to lock the real owner out.
+
+**Known limit:** tokens issued before the change keep working until they expire (at most 1 hour).
 
 ### Service endpoints
 #### GET /services
