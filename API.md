@@ -732,6 +732,7 @@ Downloads one file: an upload, or a generated document (GS1, GS2, GS3, letter).
   Also (G6): the officer assigned to the citizen's **open** Arts Grant may open the uploads the grant reuses
   from the citizen's **approved** artist registration (questions in `requires.reuseDocuments` only; never the
   registration's GS1 or other files). Open = not `DRAFT`, `REJECTED` or `PERMIT_ISSUED`.
+  "Approved" (D9, amended 2 Dec) = `APPROVED_FOR_ISSUANCE`, or `PERMIT_ISSUED` with a certificate that is `VALID` (not revoked) and not past `valid_to`.
 - **Response 200:** the file itself (not JSON), with these headers:
   - `Content-Type`: the stored `mimeType`
   - `Content-Disposition: attachment; filename="<originalName>"; filename*=UTF-8''<encoded name>` (downloads, never opens inside the site)
@@ -791,7 +792,8 @@ Oldest first. Only documents already part of the application (uploads not yet su
 
 `reusedFrom` (G6): for an Arts Grant, the list also shows the registration uploads it reuses, **after** its own
 documents, with `reusedFrom` set to the registration's reference (e.g. `"MCA-2026-00004"`). They come from the
-citizen's newest approved artist registration, questions in `requires.reuseDocuments` only. Every other document
+citizen's newest approved artist registration (D9: a revoked or expired registration certificate doesn't count),
+questions in `requires.reuseDocuments` only. Every other document
 has `reusedFrom: null`.
 
 ---
