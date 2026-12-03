@@ -7,6 +7,8 @@ Updated 2 Dec 2026: G1-G3 fixed (#53, #58); Excel removed from uploads (#65).
 Updated 3 Dec 2026 (Week 8 final pass) against `develop` after #69, #71, #73: G4 fixed (Person 2), G5 fixed
 (#69), G6 and the upload rate limit fixed (#74, open), G7 recorded as an accepted risk; new section 7 for the
 status hook and the documents it generates.
+Updated 3 Dec 2026: G6 follows D9 (amended 2 Dec): a revoked or expired registration certificate is not reused (#74);
+known limitation G8 added (a deleted user's login token keeps working until it expires).
 
 Status: ✅ covered and tested · ⚠️ gap, fix planned · ℹ️ for another owner · 🟡 accepted risk
 
@@ -37,7 +39,7 @@ Status: ✅ covered and tested · ⚠️ gap, fix planned · ℹ️ for another 
 | Officers not assigned to the case get 403 | ✅ | tested |
 | Download headers: `attachment`, `nosniff`, `private, no-store`, safe UTF-8 file name | ✅ | `sendStoredFile` (shared by documents and the GS3) |
 | Delete: owner only, unattached only, safe against a submit at the same moment | ✅ | `deleteMany where applicationId: null` |
-| Arts Grant reuse: the grant's officer can open reused registration files | ✅ | **G6 fixed (#74)**: `grantReuse.js`. Only the uploads in the grant form's `requires.reuseDocuments`, only from the citizen's **approved** registration, only while the officer is assigned to that citizen's **open** grant. Never the registration's GS1 or other files; no access once the grant is decided. Also listed in the grant's documents with `reusedFrom` (5 tests) |
+| Arts Grant reuse: the grant's officer can open reused registration files | ✅ | **G6 fixed (#74)**: `grantReuse.js`. Only the uploads in the grant form's `requires.reuseDocuments`, only from the citizen's **approved** registration (`APPROVED_FOR_ISSUANCE`, or issued with a `VALID`, unexpired certificate: D9 amended 2 Dec), only while the officer is assigned to that citizen's **open** grant. Never the registration's GS1 or other files; no access once the grant is decided. Also listed in the grant's documents with `reusedFrom` (6 tests, one for a revoked and an expired certificate) |
 | Generated documents (GS1, letters, GS3...) follow the same rule as uploads | ✅ | owned by the applicant, linked to the application: owner, assigned officer, admins (`generated.js`) |
 
 ## 3. Payments
@@ -79,6 +81,7 @@ Status: ✅ covered and tested · ⚠️ gap, fix planned · ℹ️ for another 
 | Emails in development never reach a real inbox | ✅ | Mailpit, bound to 127.0.0.1 only |
 | Generated documents can't pass as real | ✅ | placeholder emblem, SPECIMEN watermark (A7); mock receipts say "test only, no real money" |
 | The shared error handler logs the **whole** error on a 500 | ✅ | **G4 fixed (Person 2)**: `errorHandler.js` now logs only the error's name, code and `at file:line` lines, never `err.message`, the body or the headers; the answer never contains `err.message` either |
+| A deleted user's login token stops working at once | ℹ️ | **G8 (Person 2)**: `requireAuth.js` only checks the token's signature and expiry, not the database. A token issued before the user was deleted keeps working until it expires (`JWT_EXPIRES_IN`, 1 hour). The same will apply to suspended staff (A9). Possible fix: look the user up in `requireAuth` and refuse if `deletedAt` (or `suspended_at`) is set; one small query per request |
 | Emails carry only what the citizen needs | ✅ | attachments are the GS2 notice, invoice, letters, receipt, GS3; the GS1 (phone, email, answers) is never emailed, only downloaded |
 
 ## 6. Repository and dependencies
@@ -112,8 +115,9 @@ Status: ✅ covered and tested · ⚠️ gap, fix planned · ℹ️ for another 
 | G3 | 7-day cleanup of never-attached uploads | Person 6 | ✅ `npm run cleanup:uploads` in #58 (merged); Person 1 schedules it daily |
 | G4 | Full error objects in 500 logs | Person 2 | ✅ fixed: name, code and file/line only |
 | G5 | Random verification codes when certificates are created | Person 6 | ✅ fixed in #69 (merged) |
-| G6 | Grant officer can't open reused registration files | Person 6 | ✅ fixed in #74 |
+| G6 | Grant officer can't open reused registration files | Person 6 | ✅ fixed in #74, with the D9 rule (valid, unexpired certificate) |
 | G7 | Prisma CLI audit findings (`deepmerge-ts`, `effect`) | Person 1 / Person 3 | 🟡 CLI only, not in requests; fix needs Prisma 7. Suggested: accepted risk until after the project |
+| G8 | A deleted (or suspended) user's token works until it expires (at most 1 hour) | Person 2 | ℹ️ known limitation; fix: `requireAuth` checks the user still exists and isn't deleted or suspended |
 
 ## For the server (Person 1)
 
