@@ -70,6 +70,7 @@ The platform adds these to every service automatically, so they never appear in 
 | `minLength`, `maxLength` | text types | `{ "maxLength": 500 }` |
 | `min`, `max` | `number`, `date` (`"today"` and `"currentYear"` allowed) | `{ "max": "today" }` |
 | `notBefore` | `date` | Can't be earlier than another date field: `{ "notBefore": "startDate" }` |
+| `minAge` | `date` | A date of birth: the person must be at least this many years old today. `{ "minAge": 16 }` |
 | `maxWords` | `textarea` | `{ "maxWords": 300 }` |
 | `mustBe`, `mustBeMessage` | `choice` | Only one answer lets the applicant continue; the message says why |
 | `notMoreThanTotal` | `number` | Can't exceed the sum of a repeater's number field: `{ "notMoreThanTotal": "budgetItems.amount" }` |
