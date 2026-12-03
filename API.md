@@ -655,7 +655,10 @@ Statuses are the 10 of D8: `DRAFT`, `SUBMITTED`, `UNDER_REVIEW`, `APPROVED_FOR_P
    | 400 | `Copy of NRC: a file was uploaded for a different question` | The document's `field_name` is another question |
    | 409 | `Copy of NRC: a file is already part of another application` | Already linked to an application |
    **Exception:** the Arts Grant may reuse documents already attached to the citizen's own artist
-   registration (D9, D10). Those keep their link to the registration.
+   registration (D9, D10). Those keep their link to the registration. Which questions can be reused is
+   in the grant form's `requires.reuseDocuments` (`nrcCopy`, `nrcFront`, `nrcBack`, `photo`,
+   `workSamples`). The grant's officer sees them in the grant's documents list and can open them
+   (security check G6, see `GET /documents/:id`).
 4. When an application is `REVERTED`, the citizen uploads new files the same way and resubmits
    (back to `SUBMITTED`, Person 3's resubmit endpoint).
 
@@ -717,6 +720,7 @@ extension. A `.pdf` that is really something else is refused.
 | 403 | `Only citizens can upload application files` | Officer or admin token |
 | 409 | `You have 30 files not yet part of an application (the limit is 30). Remove some, or submit your application first.` | Too many uploads waiting (G2); they are deleted after 7 days if never attached (D10) |
 | 404 | `Service not found` | Unknown or unpublished slug |
+| 429 | `Too many uploads, try again in a minute` | More than 30 upload requests in a minute from one account (G2). Checked before the files are read; comes with a `Retry-After` header |
 
 ---
 
@@ -725,6 +729,9 @@ extension. A `.pdf` that is really something else is refused.
 Downloads one file: an upload, or a generated document (GS1, GS2, GS3, letter).
 
 - **Auth:** Logged in. Allowed (A5): the owner, the application's **assigned case officer** (`assigned_officer_id`, D6) and admins.
+  Also (G6): the officer assigned to the citizen's **open** Arts Grant may open the uploads the grant reuses
+  from the citizen's **approved** artist registration (questions in `requires.reuseDocuments` only; never the
+  registration's GS1 or other files). Open = not `DRAFT`, `REJECTED` or `PERMIT_ISSUED`.
 - **Response 200:** the file itself (not JSON), with these headers:
   - `Content-Type`: the stored `mimeType`
   - `Content-Disposition: attachment; filename="<originalName>"; filename*=UTF-8''<encoded name>` (downloads, never opens inside the site)
@@ -769,9 +776,9 @@ notices, letters, invoice, receipt, GS3). Each is downloaded with `GET /document
   "success": true,
   "data": {
     "documents": [
-      { "id": 41, "kind": "UPLOAD", "fieldName": "venuePermission", "originalName": "venue-letter.pdf", "mimeType": "application/pdf", "sizeBytes": 248331, "uploadedAt": "2026-12-01T09:30:00.000Z" },
-      { "id": 52, "kind": "GS1", "fieldName": null, "originalName": "GS1-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 91210, "uploadedAt": "2026-12-01T09:40:00.000Z" },
-      { "id": 53, "kind": "GS2", "fieldName": null, "originalName": "GS2-submission-received-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 60433, "uploadedAt": "2026-12-01T09:40:01.000Z" }
+      { "id": 41, "kind": "UPLOAD", "fieldName": "venuePermission", "originalName": "venue-letter.pdf", "mimeType": "application/pdf", "sizeBytes": 248331, "uploadedAt": "2026-12-01T09:30:00.000Z", "reusedFrom": null },
+      { "id": 52, "kind": "GS1", "fieldName": null, "originalName": "GS1-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 91210, "uploadedAt": "2026-12-01T09:40:00.000Z", "reusedFrom": null },
+      { "id": 53, "kind": "GS2", "fieldName": null, "originalName": "GS2-submission-received-MCA-2026-00012.pdf", "mimeType": "application/pdf", "sizeBytes": 60433, "uploadedAt": "2026-12-01T09:40:01.000Z", "reusedFrom": null }
     ]
   },
   "message": "Documents retrieved"
@@ -781,6 +788,11 @@ notices, letters, invoice, receipt, GS3). Each is downloaded with `GET /document
 **Errors:** 401, 403 `Only the assigned case officer can see these documents`, 404 `Application not found` (also for a citizen asking about someone else's application).
 
 Oldest first. Only documents already part of the application (uploads not yet submitted aren't listed). Never returns the stored file path (A5).
+
+`reusedFrom` (G6): for an Arts Grant, the list also shows the registration uploads it reuses, **after** its own
+documents, with `reusedFrom` set to the registration's reference (e.g. `"MCA-2026-00004"`). They come from the
+citizen's newest approved artist registration, questions in `requires.reuseDocuments` only. Every other document
+has `reusedFrom: null`.
 
 ---
 
