@@ -84,7 +84,7 @@ Every response uses the same shape.
 | POST | `/documents` | Citizen | Person 6 | Built |
 | GET | `/documents/:id` | Owner, assigned officer, Admin | Person 6 | Built |
 | DELETE | `/documents/:id` | Owner | Person 6 | Built |
-| GET | `/applications/:referenceNo/documents` | Owner, assigned officer, Admin | Person 6 | Agreed (code in the documents-list PR) |
+| GET | `/applications/:referenceNo/documents` | Owner, assigned officer, Admin | Person 6 | Built |
 | POST | `/payments/:id/mock-pay` | Owner (citizen) | Person 6 | Built |
 | PATCH | `/payments/:id/verify` | Assigned officer, Admin | Person 6 | Built |
 | GET | `/certificates/:id/pdf` | Owner, assigned officer, Admin | Person 6 | Built |
@@ -962,11 +962,11 @@ Adapted from the government GS forms. All are PDFs with the placeholder emblem a
 | Document | When | Contents | Who sees it |
 |---|---|---|---|
 | **GS1** Application for a Government Service | `SUBMITTED` | Case details, applicant, consent disclaimer, applicant signature; Annex A applicant details, Annex B service details (all form answers, labelled from the form_schema), Annex C eligibility (grant: the approved artist registration; all: uploaded documents) | Applicant, staff on the case |
-| **GS2** Notice of Government Action | `SUBMITTED` ("Submission received"), `PENDING_PAYMENT` ("Payment required"), `PERMIT_ISSUED` ("Permit issued"); suggested also `REVERTED`, `REJECTED` | Case details, notice type, action required, instructions, document links, final decision, help desk | Applicant (also emailed) |
-| **LETTER** | `APPROVED_FOR_PAYMENT` (decision letter), `PERMIT_ISSUED` (certificate / award letter) | The decision, conditions for the event permit | Applicant, staff |
+| **GS2** Notice of Government Action | `SUBMITTED` ("Submission received"), `REVERTED` ("Returned for changes"), `REJECTED` ("Not approved"), `PENDING_PAYMENT` ("Payment required"), `PERMIT_ISSUED` ("Permit issued") | Case details, notice type, action required, instructions, document links, final decision, help desk | Applicant (also emailed) |
+| **LETTER** | Made at `APPROVED_FOR_PAYMENT` (decision letter) and `APPROVED_FOR_ISSUANCE` (artist certificate / event permit / grant award letter); emailed at `PENDING_PAYMENT` and `PERMIT_ISSUED` | The decision, conditions for the event permit | Applicant, staff |
 | **INVOICE** | `APPROVED_FOR_PAYMENT` | `INV-` number, amount (kwacha), service, reference | Applicant, staff |
 | **RECEIPT** | `PAYMENT_PAID` | `RCP-` number, amount, **method**, `paid_at`, provider reference | Applicant, staff |
-| **GS3** Authorisation Document | `PERMIT_ISSUED` | QR code to `/api/verify/:code`, issuing authority "Ministry of Culture and Arts", document number, valid from/to, holder, service details, conditions, digital signature | Applicant, staff, anyone verifying |
+| **GS3** Authorisation Document | Made at `APPROVED_FOR_ISSUANCE` with the certificate; emailed at `PERMIT_ISSUED` | QR code to `/api/verify/:code`, issuing authority "Ministry of Culture and Arts", document number, valid from/to, holder, service details, conditions, digital signature | Applicant, staff, anyone verifying |
 
 Fields we don't collect (passport, representative, village) are left out of the GS layouts.
 
@@ -980,8 +980,9 @@ letter at `APPROVED_FOR_PAYMENT` and the GS3 and letter at `APPROVED_FOR_ISSUANC
 `formData`, `"declaration": { "typedName": "Test Citizen", "agreed": true }`. Without `agreed: true`,
 or with a `typedName` that doesn't match the account's name (ignoring case and spaces), it answers
 400 `Tick the declaration and type your name to submit`. Person 3 passes the declaration to the hook
-in `extra` (below); once migration 8 exists it is also stored in `signatures`. The GS1 shows the typed
-name, the declaration tick, the time and the PDF's fingerprint.
+in `extra` (below; mca-backend #71), and the hook stores it in `signatures` as `APPLICANT_DECLARATION`
+with the GS1's fingerprint (#69). The GS1 shows the typed name, the declaration tick, the time and the
+PDF's fingerprint.
 
 ### Notifications and the status hook (no endpoint)
 
@@ -1012,17 +1013,24 @@ onStatusChange(application, from, to, actor, comment, extra = {})
   your transaction, then `notify(application, from, to, actor, comment)` after it commits. Both are in
   `src/modules/applications/statusChange.js`; `actorFor(auth)` gives the `{ id, name, role }` for a token.
 - The hook catches its own errors and logs them without personal data (D18); it never throws back.
+- **All or nothing (mca-backend #73):** each status's documents are saved in one transaction. If any part
+  fails, none of its rows are kept and the files already written are deleted. Order: documents, then the
+  email (sent even if the documents failed), then the system move.
+- **Stuck cases:** if the documents or the system move fail at `APPROVED_FOR_PAYMENT` or
+  `APPROVED_FOR_ISSUANCE`, nothing moves the case on. `npm run retry:stuck` re-runs the hook for cases at
+  those statuses for more than 5 minutes, as the admin who approved them. A re-run never makes a second
+  invoice, letter or certificate.
 
 | `to` | What the hook does |
 |---|---|
-| `SUBMITTED` | GS1 (with the applicant's signature from `extra.declaration`) and GS2 "Submission received" |
-| `REVERTED` | Email with the officer's `comment` (what to fix); GS2 suggested |
-| `APPROVED_FOR_PAYMENT` | Decision letter (signed by `actor`), invoice, GS2 "Payment required", creates the payment; then `changeStatus(id, 'PENDING_PAYMENT', System)` |
-| `PENDING_PAYMENT` | Emails the GS2 "Payment required" with the invoice |
+| `SUBMITTED` | GS1 (signed by the applicant from `extra.declaration`) and GS2 "Submission received"; emails the GS2 |
+| `REVERTED` | GS2 "Returned for changes" with the officer's `comment` (what to fix); emails it |
+| `APPROVED_FOR_PAYMENT` | Creates the payment (invoice `INV-`), decision letter (signed by `actor`), invoice PDF; then `changeStatus(id, 'PENDING_PAYMENT', System)`. No email of its own |
+| `PENDING_PAYMENT` | GS2 "Payment required"; emails it with the invoice and the decision letter |
 | `PAYMENT_PAID` | Receipt; emails it |
-| `APPROVED_FOR_ISSUANCE` | GS3 and letter (signed by `actor`), certificate, GS2 "Permit issued"; then `changeStatus(id, 'PERMIT_ISSUED', System)` |
-| `PERMIT_ISSUED` | Emails the GS2 "Permit issued" with the GS3 and letter |
-| `REJECTED` | Email with the `comment`; after payment, the payment becomes `REFUNDED` (A3); GS2 suggested |
+| `APPROVED_FOR_ISSUANCE` | Certificate (`CRT-`, 128-bit code), GS3 and letter (both signed by `actor`); then `changeStatus(id, 'PERMIT_ISSUED', System)`. No email of its own |
+| `PERMIT_ISSUED` | GS2 "Permit issued"; emails it with the GS3 and letter |
+| `REJECTED` | After payment, the payment becomes `REFUNDED` (A3); GS2 "Not approved" with the `comment`; emails it |
 
 The `SUBMITTED` email goes out with the GS2 "Submission received". Emails go to Mailpit
 (`http://localhost:8025`) in development (A6). If an email fails, the status change still stands.
@@ -1030,6 +1038,6 @@ The `SUBMITTED` email goes out with the GS2 "Submission received". Emails go to 
 ### Open questions (for the DB session)
 - **Decided 26 Nov: kwacha everywhere.** 
 - **File fields:** decided. Uploads exist (`POST /documents`), so file answers are checked and the files attached on submit (see "How a file gets onto an application"; mca-backend #64).
-- **Person 6: certificates.** Number format `CRT-YYYY-NNNNN` (A2), separate from the application's `MCA-` reference. Validity per service as in A8, to be confirmed by Person 1.
-- **Person 6: GS2 for REVERTED and REJECTED.** Suggested in the brief; add them?
-- **Person 6 with the team lead:** each service's validity period and standard conditions for the GS3 and letter.
+- **Person 6: certificates.** Decided: number format `CRT-YYYY-NNNNN` (A2), separate from the application's `MCA-` reference. Validity (team lead): Artist Registration 5 years, Event Permit the event's start to end (Lusaka time), Arts Grant the project period (12 months if none) (mca-backend #66). The decision log's A8 still says 12 months for all: Person 1 to update it.
+- **Person 6: GS2 for REVERTED and REJECTED.** Decided and built (#69).
+- **Person 6 with the team lead:** the standard conditions printed on the GS3 and letter are still to be written into the decision log.
