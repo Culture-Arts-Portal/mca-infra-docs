@@ -407,7 +407,8 @@ After the save the status hook runs for `SUBMITTED` (actor: the citizen). The ca
 | 400 | `Passport-size photo: a file was uploaded for a different question` | The document was uploaded for another field |
 | 401 | `Please log in` | No or bad token |
 | 403 | `Only citizens can apply` | Officer or admin token |
-| 403 | `Grants are only for registered artists...` | The `requires` rule isn't met (arts grant) |
+| 409 | `Grants are only for registered artists. Register as an artist first.` | Arts grant: no artist registration at `APPROVED_FOR_ISSUANCE`, or at `PERMIT_ISSUED` with a valid certificate (D9) |
+| 409 | `Your registration certificate has expired or been revoked. Renew your registration before applying.` | Arts grant: the registration was issued, but its certificate is `REVOKED` or past `valid_to` (D9) |
 | 404 | `Service not found` | Unknown or unpublished slug |
 | 409 | `Passport-size photo: a file is already part of another application. Upload it again.` | The document is already linked to an application |
 | 409 | `One of your files was just removed or used in another application. Reload the page and try again.` | Two submits raced for the same upload; nothing was saved |
@@ -459,7 +460,7 @@ comment) and sends the application back.
 ```
 
 - `formData` is checked exactly as at submit: required fields, rules, `showIf`, unknown fields, the
-  `requires` rule, and the declaration. Until form versions are kept (migration 10), answers are
+  `requires` rule, and the declaration. Until form versions are kept (migration 11), answers are
   checked against the service's current form; the application keeps its `formVersion`.
 - **Files replace, per field.** A file field's list is that field's complete new set:
   - ids already on this application for that field are **kept**: send them again;
@@ -493,7 +494,7 @@ comment) and sends the application back.
 | 400 | `Tick the declaration and type your name to submit` | No declaration, not ticked, or not the account's name |
 | 401 | `Please log in` | No or bad token |
 | 403 | `Only citizens can resubmit` | Officer or admin token |
-| 403 | `Grants are only for registered artists...` | The `requires` rule isn't met any more |
+| 409 | `Grants are only for registered artists...` or `Your registration certificate has expired or been revoked...` | The `requires` rule isn't met any more (D9, as at submit) |
 | 404 | `Application not found` | Unknown reference, or someone else's application |
 | 409 | `Only an application returned for changes can be resubmitted. This one is UNDER_REVIEW.` | Not `REVERTED` |
 | 409 | `Passport-size photo: a file is already part of another application. Upload it again.` | A file id belongs to another application |
