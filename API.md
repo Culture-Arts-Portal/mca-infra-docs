@@ -69,6 +69,12 @@ Every response uses the same shape.
 | GET | `/services/:slug` | Public | Person 3 | Built |
 | POST | `/services` | Admin | Person 5 | Draft |
 | PUT | `/services/:id` | Admin | Person 5 | Draft |
+| DELETE | `/services/:id` | Admin | Person 3 | Agreed (code in the form-versions PR) |
+| GET | `/services/:id/form-versions` | Officer, Admin | Person 3 | Agreed (code in the form-versions PR) |
+| GET | `/services/:id/form-versions/:version` | Officer, Admin | Person 3 | Agreed (code in the form-versions PR) |
+| POST | `/services/:id/form-versions` | Officer, Admin | Person 3 | Agreed (code in the form-versions PR) |
+| PATCH | `/services/:id/form-versions/:version/approve` | Admin | Person 3 | Agreed (code in the form-versions PR) |
+| PATCH | `/services/:id/form-versions/:version/return` | Admin | Person 3 | Agreed (code in the form-versions PR) |
 | POST | `/applications` | Citizen | Person 3 | Built |
 | GET | `/applications/mine` | Citizen | Person 3 | Draft (until PR #12 merges) |
 | GET | `/applications/queue` | Officer, Admin | Person 5 | Draft |
@@ -657,7 +663,75 @@ Give an open case to a case officer, or move it to another one. **Administrators
 - **Team rule:** a **published** service whose `feeRules.amounts` has an empty (`null`) amount is refused: 400 `The fee for "500 to 1,999 people" has no amount. Set it before publishing.` Drafts may have gaps.
 - Approval steps can't be changed while the service has applications in `SUBMITTED` / `UNDER_REVIEW` (409).
 
+- **Form versions (D4):** creating a service keeps its form as version 1 (`APPROVED`). Saving with a
+  changed form keeps it as the next version, approved by the admin who saved it, and the live form's
+  `version` becomes that number. Saving without changing the form adds no version.
+
 **Responses:** 201 `Service created` / 200 `Service saved`, with the service and its `workflowSteps`. 400 for the first problem found, 403 for non-admins, 404 unknown id, 409 `A service with this slug already exists`.
+
+#### DELETE /services/:id
+
+Soft delete (D16, migration 11). Admin only.
+
+- A service **with applications** is never really deleted: `deleted_at` is set and it is unpublished.
+  Every row stays (applications, history, documents, payments), and citizens still see their own
+  applications. Response 200 `Service hidden: it has 3 application(s), so it is kept but no longer offered`,
+  `data: { id, deleted: "hidden", applications: 3 }`.
+- A service **nobody has applied for** is deleted for real, with its steps and form versions.
+  Response 200 `Service deleted`, `data: { id, deleted: "removed", applications: 0 }`.
+- A deleted service is gone from `GET /services`, `GET /services/:slug` (404), `GET /admin/services`
+  and `GET /admin/services/:id` (404), and `POST /applications` answers 404 `Service not found`.
+- 403 for non-admins; 404 `Service not found` if unknown or already deleted.
+
+### Form versions (D4, A11, migration 12)
+
+Every version of a service's form is kept in `form_versions` (`version`, `formSchema`, `status`,
+`changedBy`, `approvedBy`, `createdAt`, `approvedAt`). **Case officers propose a change; only an
+administrator approves it** before it goes live. The live form stays `services.formSchema` (what
+`GET /services/:slug` returns), and its `version` is the newest approved version.
+
+| `status` | Meaning |
+|---|---|
+| `PENDING_APPROVAL` | Proposed, waiting for an administrator. Not live |
+| `APPROVED` | Approved; the newest approved version is the live form |
+| `DRAFT` | Returned by the administrator. Not live; propose again with changes |
+
+**Applications keep the version they started on** (`applications.formVersion`): a resubmit is checked
+against that version, not the newest one.
+
+#### GET /services/:id/form-versions
+
+Every version, newest first, without the forms: `[{ id, version, status, createdAt, approvedAt, changedBy: { id, name } | null, approvedBy: { id, name } | null }]`.
+Officer or admin. 404 `Service not found`.
+
+#### GET /services/:id/form-versions/:version
+
+One version, with its `formSchema` (e.g. to compare it with the live form before approving). Officer or admin. 404 `Form version not found`.
+
+#### POST /services/:id/form-versions
+
+Proposes a change. Officer or admin. Body: `{ "formSchema": { ... } }`, checked like the builder's
+`formSchema` (400 for the first problem). The server numbers it (the next version) and sets
+`formSchema.version` to match.
+
+**Response 201** `Version 4 saved and waiting for an administrator's approval`, with the version (`status: "PENDING_APPROVAL"`).
+
+| Status | Message | When |
+|---|---|---|
+| 400 | e.g. `The form needs at least one step` | The form breaks a form_schema v1 rule |
+| 400 | `This is the same as the live form: change something first` | Nothing changed |
+| 403 | `Only ministry staff can do this` | Citizen token |
+| 404 | `Service not found` | Unknown or deleted service |
+| 409 | `Version 3 is already waiting for approval. Ask an administrator to approve or return it first.` | One change waits at a time |
+
+#### PATCH /services/:id/form-versions/:version/approve and /return
+
+Admin only (403 `Only an administrator can approve form changes`).
+
+- **approve:** the version becomes `APPROVED` (`approvedBy`, `approvedAt`) and is the live form from now on.
+  200 `Version 4 approved: it is now the live form`.
+- **return:** the version goes back to `DRAFT` and never goes live. 200 `Version 4 returned to draft`.
+- 404 `Form version not found`; 409 `Version 4 is APPROVED, not waiting for approval` if it was already decided.
 
 #### GET /admin/services
 
