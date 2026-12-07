@@ -65,6 +65,8 @@ Every response uses the same shape.
 | POST | `/auth/staff/login` | Public (officers, admins) | Person 5 | Draft |
 | GET | `/auth/me` | Logged in | Person 2 | Built |
 | PATCH | `/auth/password` | Logged in | Person 2 | Draft |
+| POST | `/auth/forgot-password` | Public | Person 2 | Draft |
+| POST | `/auth/reset-password` | Public | Person 2 | Draft |
 | GET | `/services` | Public | Person 3 | Built|
 | GET | `/services/:slug` | Public | Person 3 | Built |
 | POST | `/services` | Admin | Person 5 | Draft |
@@ -153,6 +155,9 @@ The count is per IP address, never per email, so nobody can lock someone else ou
 | `POST /auth/login` | 10 failed tries per 15 minutes (successful logins don't count) |
 | `POST /auth/staff/login` | 10 failed tries per 15 minutes (successful logins don't count) |
 | `POST /auth/register` | 5 accounts per hour |
+| `PATCH /auth/password` | 5 failed tries per 15 minutes |
+| `POST /auth/forgot-password` | 5 requests per hour |
+| `POST /auth/reset-password` | 10 failed tries per 15 minutes |
 
 Over the limit, the answer is 429 with the usual error shape and a `Retry-After` header (seconds to wait).
 The 429 comes before the password is checked and is the same whether or not the email exists.
@@ -295,6 +300,71 @@ The frontend replaces its saved token with the new one.
 **Why the current password?** Someone who finds a computer left logged in, or who stole a token, must not be able to lock the real owner out.
 
 **Known limit:** tokens issued before the change keep working until they expire (at most 1 hour).
+
+---
+
+### POST /auth/forgot-password
+
+Starts a password reset: emails the user a one-time link. Works for every role.
+
+- **Auth:** None
+- **Request body:** `email` (required)
+- **Setting:** `PASSWORD_RESET_URL`, the frontend page the email links to (e.g. `http://localhost:5173/reset-password`)
+
+```json
+{ "email": "citizen@mca.test" }
+```
+
+**Response 200**, always the same, whether or not an account exists, so nobody can find out which emails are registered:
+```json
+{ "success": true, "data": null, "message": "If an account exists for this email, we've sent a link to reset the password." }
+```
+
+If a live account exists, the server emails the link `PASSWORD_RESET_URL#token=<code>`:
+- the code is 64 random hex characters, valid for **30 minutes**, and works **once**;
+- only its SHA-256 hash is stored (table `password_resets`), never the code itself;
+- asking again cancels any earlier unused code;
+- the answer is sent before the email, so a registered email answers as fast as an unknown one.
+
+**Errors**
+
+| Status | Message | When |
+|---|---|---|
+| 400 | `Email is required` | No email sent |
+| 429 | `Too many requests. Please try again in an hour.` | More than 5 requests from this IP address in an hour |
+
+---
+
+### POST /auth/reset-password
+
+Sets a new password with the code from the email link. The frontend page reads the code from the link
+(after `#`, so it never reaches a server or a log) and sends it in the body.
+
+- **Auth:** None
+- **Request body:**
+
+| Field | Required | Rules |
+|---|---|---|
+| `token` | Yes | The code from the link |
+| `newPassword` | Yes | Same rule as register (8 to 72 characters) |
+
+```json
+{ "token": "9f3c…(64 characters)", "newPassword": "NewPassword456!" }
+```
+
+**Response 200**: `{ "success": true, "data": null, "message": "Password reset. Please log in with your new password." }`
+The code can't be used again, and any other unused codes of that user are cancelled.
+
+**Errors**
+
+| Status | Message | When |
+|---|---|---|
+| 400 | `Token and new password are required` | Either is missing |
+| 400 | `New password must be 8 to 72 characters (fewer if you use emoji or accents)` | Breaks the password rule |
+| 400 | `This reset link is invalid or has expired. Please ask for a new one.` | Unknown, used or expired code, or the account was deleted. One message for all, so the answer reveals nothing |
+| 429 | `Too many attempts. Please wait 15 minutes and try again.` | More than 10 failed tries from this IP address in 15 minutes |
+
+**Known limit:** login tokens issued before the reset keep working until they expire (at most 1 hour).
 
 ### Service endpoints
 #### GET /services
